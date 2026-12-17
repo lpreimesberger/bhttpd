@@ -1,18 +1,20 @@
 name: build
 
-# Builds and signs dist/bhttpd.bnr. Secrets are only available on pushes and
-# manual runs in this repository, never on pull requests from forks.
+# Builds, signs and releases dist/bhttpd.bnr. Secrets are only available on
+# pushes and manual runs in this repository, never on pull requests from forks.
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
+# Releases are numbered by counting up from the newest 0.1+N release, so two
+# runs must never overlap. Queue them instead of cancelling.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: release
+  cancel-in-progress: false
 
 env:
   # Binaric compiler release to build with (tag in lpreimesberger/Binaric).
@@ -86,3 +88,31 @@ jobs:
             dist/bhttpd.cdx.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Pick next build number
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Newest existing 0.1+N release sets the floor; 0 when none exist.
+          last="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' \
+                  | sed -n 's/^0\.1+\([0-9][0-9]*\)$/\1/p' | sort -n | tail -n 1 || true)"
+          build=$(( ${last:-0} + 1 ))
+          echo "BUILD=$build" >> "$GITHUB_ENV"
+          echo "VERSION=0.1+$build" >> "$GITHUB_ENV"
+          echo "Next release: 0.1+$build"
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp dist/bhttpd.bnr "release/bhttpd-${VERSION}.bnr"
+          cp dist/bhttpd.cdx.json "release/bhttpd-${VERSION}.cdx.json"
+          gh release create "$VERSION" \
+            "release/bhttpd-${VERSION}.bnr" \
+            "release/bhttpd-${VERSION}.cdx.json" \
+            --target "$GITHUB_SHA" \
+            --title "bhttpd ${VERSION}" \
+            --notes "Signed bundle built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}. Verified against keys/author.bpub.json."
