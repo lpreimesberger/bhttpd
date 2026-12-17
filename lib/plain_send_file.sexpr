@@ -1,0 +1,48 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; plain_send_file(conn, root, path, mcode) -> (cap conn, cap fs_root, i64 status)
+;   path   served relative path (from parse_request), e.g. "index.html"
+;   mcode  1 = GET (headers + body), 2 = HEAD (headers only)
+;   fs_stat first (existence, size, kind), then headers with an exact Content-Length,
+;   then the body in 4096-byte chunks (none for HEAD). A missing path or a
+;   non-regular file answers 404.
+
+(program [io fs net] ((%c (cap conn)) (%root (cap fs_root)) (%path str) (%mcode i64)) -> ((cap conn) (cap fs_root) i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%chunk_get (const i64 4096))
+  (%c200 (const i64 200))
+  (%c404 (const i64 404))
+  (%txt (const str "text/plain; charset=utf-8"))
+  (%mime (call @mime_for_path %path))
+  (%pb (prim str_as_bytes %path))
+  ((%root1 %sok %size %kind %serr) (bedrock fs_stat %root %pb))
+  (%is_file (prim eq %kind %one))
+  (%found (prim and %sok %is_file))
+  (%is_get (prim eq %mcode %one))
+  (%chunk (select %is_get %chunk_get %zero))
+  (%nf_s (call @format_head %c404 %txt %zero))
+  (%nf_b (prim str_as_bytes %nf_s))
+  ((%c_r %root_r %st_r)
+    (if %found
+      (then
+        ((%root2 %opened) (bedrock fs_open %root1 %pb %one))
+        ((%c_o %root_o %st_o)
+          (match %opened
+            (arm 0 (%f)
+              (%hs (call @format_head %c200 %mime %size))
+              (%hb (prim str_as_bytes %hs))
+              ((%c1 %hw %hwe) (bedrock conn_write %c %hb))
+              ((%f2 %c2 %g2) (call @plain_stream_file %f %c1 %chunk))
+              ((%cfok %cfe) (bedrock fs_close/2 %f2))
+              (results %c2 %root2 %c200))
+            (arm 1 (%oerr)
+              ((%c4 %w4 %we4) (bedrock conn_write %c %nf_b))
+              (results %c4 %root2 %c404)))
+        )
+        (results %c_o %root_o %st_o))
+      (else
+        ((%c5 %w5 %we5) (bedrock conn_write %c %nf_b))
+        (results %c5 %root1 %c404))))
+  (results %c_r %root_r %st_r))

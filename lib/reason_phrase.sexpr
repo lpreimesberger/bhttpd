@@ -1,0 +1,24 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; reason_phrase(code) -> str: HTTP/1.1 reason phrase for the status codes this server emits.
+
+(program [] ((%code i64)) -> (str)
+  (%c200 (const i64 200))
+  (%c400 (const i64 400))
+  (%c404 (const i64 404))
+  (%c405 (const i64 405))
+  (%ok (const str "OK"))
+  (%bad (const str "Bad Request"))
+  (%nf (const str "Not Found"))
+  (%mna (const str "Method Not Allowed"))
+  (%ise (const str "Internal Server Error"))
+  (%is200 (prim eq %code %c200))
+  (%is400 (prim eq %code %c400))
+  (%is404 (prim eq %code %c404))
+  (%is405 (prim eq %code %c405))
+  (%r3 (select %is405 %mna %ise))
+  (%r2 (select %is404 %nf %r3))
+  (%r1 (select %is400 %bad %r2))
+  (%r0 (select %is200 %ok %r1))
+  (results %r0))

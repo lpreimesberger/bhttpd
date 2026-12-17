@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: HEAD parses with method code 2.
+(program [] () -> (bool)
+  (%req (const str "HEAD /index.html HTTP/1.1\r\n\r\n"))
+  (%want (const i64 2))
+  ((%code %m %meth %tgt %path) (call @parse_request %req))
+  (%ok (prim eq %m %want))
+  (results %ok))

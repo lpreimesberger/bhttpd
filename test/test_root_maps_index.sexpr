@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: "/" maps to index.html, and the query string is stripped.
+(program [] () -> (bool)
+  (%req (const str "GET /?lang=en HTTP/1.1\r\n\r\n"))
+  (%want (const str "index.html"))
+  ((%code %m %meth %tgt %path) (call @parse_request %req))
+  (%ok (prim str_eq %path %want))
+  (results %ok))

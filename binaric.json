@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "bhttpd",
+  "license": "MIT",
+  "copyright": ["Copyright (c) 2026 lpreimesberger"],
+  "store": ".binaric",
+  "roots": {
+    "parse_request": "parse_request",
+    "mime_for_path": "mime_for_path",
+    "format_head": "format_head",
+    "format_log": "format_log",
+    "reason_phrase": "reason_phrase",
+    "serve_http": "serve_http",
+    "serve_https": "serve_https"
+  },
+  "targets": {
+    "bhttpd": {
+      "kind": "bundle",
+      "roots": ["serve_http", "serve_https"],
+      "out": "dist/bhttpd.bnr"
+    }
+  },
+  "tests": [
+    { "name": "mime html", "root": "mime_for_path", "args": ["index.html"], "expect_str": "text/html; charset=utf-8" },
+    { "name": "mime unknown", "root": "mime_for_path", "args": ["archive.tar.gz"], "expect_str": "application/octet-stream" },
+    { "name": "parse GET ok code", "root": "parse_request", "args": ["GET /hello%20world.txt?x=1 HTTP/1.1\r\nHost: t\r\n\r\n"], "expect_i64": 0 },
+    { "name": "parse HEAD code", "root": "parse_request", "args": ["HEAD / HTTP/1.1\r\n\r\n"], "expect_i64": 0 },
+    { "name": "parse POST 405", "root": "parse_request", "args": ["POST /x HTTP/1.1\r\n\r\n"], "expect_i64": 405 },
+    { "name": "parse dotdot 400", "root": "parse_request", "args": ["GET /../etc/passwd HTTP/1.1\r\n\r\n"], "expect_i64": 400 },
+    { "name": "parse encoded dotdot 400", "root": "parse_request", "args": ["GET /a/..%2fb HTTP/1.1\r\n\r\n"], "expect_i64": 400 },
+    { "name": "parse backslash 400", "root": "parse_request", "args": ["GET /a%5cb HTTP/1.1\r\n\r\n"], "expect_i64": 400 },
+    { "name": "parse NUL 400", "root": "parse_request", "args": ["GET /a%00b HTTP/1.1\r\n\r\n"], "expect_i64": 400 },
+    { "name": "parse garbage 400", "root": "parse_request", "args": ["garbage"], "expect_i64": 400 },
+    { "name": "reason 404", "root": "reason_phrase", "args": [404], "expect_str": "Not Found" },
+    { "name": "head 200", "root": "format_head", "args": [200, "text/html", 16], "expect_str": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 16\r\nConnection: close\r\n\r\n" },
+    { "name": "log line", "root": "format_log", "args": ["GET", "/index.html", 200], "expect_str": "GET /index.html 200\n" },
+    { "name": "wrapper: traversal rejected", "root": "test_traversal_rejected", "args": [], "expect_bool": true },
+    { "name": "wrapper: %20 decodes to space", "root": "test_percent_space", "args": [], "expect_bool": true },
+    { "name": "wrapper: plus is literal", "root": "test_plus_is_literal", "args": [], "expect_bool": true },
+    { "name": "wrapper: root maps to index.html", "root": "test_root_maps_index", "args": [], "expect_bool": true },
+    { "name": "wrapper: HEAD method code", "root": "test_head_method", "args": [], "expect_bool": true },
+    { "name": "wrapper: mime fallback", "root": "test_mime_fallback", "args": [], "expect_bool": true }
+  ],
+  "pkg-deps": [
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-http",
+      "namespace": "http",
+      "indexes": ["https://lpreimesberger.github.io/binaric-http"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-primitives-pure",
+      "namespace": "prims",
+      "indexes": ["https://lpreimesberger.github.io/binaric-primitives"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    }
+  ]
+}

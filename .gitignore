@@ -1,0 +1,8 @@
+.binaric/objects/*.sexpr
+.binaric/history/
+target/binaric/
+.binaric/provenance/
+.binaric/mirrors.json
+.binaric/pkg-heads.json
+dist/
+*.bkey.json

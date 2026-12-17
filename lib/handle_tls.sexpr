@@ -1,0 +1,29 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; handle_tls(out, root, tls) -> (cap stdout, cap fs_root, cap tls)
+;   TLS twin of handle_plain: one request over an established TLS session (tls_read
+;   / tls_write), logged with stream_write. The tls cap is returned, not closed.
+
+(program [io fs net crypto] ((%out (cap stdout)) (%root (cap fs_root)) (%t (cap tls))) -> ((cap stdout) (cap fs_root) (cap tls))
+  (%maxread (const i64 4096))
+  (%zero (const i64 0))
+  (%txt (const str "text/plain; charset=utf-8"))
+  ((%t1 %rok %req %rerr) (bedrock tls_read %t %maxread))
+  ((%hok %head) (prim str_from_bytes %req))
+  ((%code %mcode %method %target %path) (call @parse_request %head))
+  (%ok_req (prim eq %code %zero))
+  (%err_s (call @format_head %code %txt %zero))
+  (%err_b (prim str_as_bytes %err_s))
+  ((%t2 %root2 %st)
+    (if %ok_req
+      (then
+        ((%t3 %r3 %s3) (call @tls_send_file %t1 %root %path %mcode))
+        (results %t3 %r3 %s3))
+      (else
+        ((%t4 %w4 %we4) (bedrock tls_write %t1 %err_b))
+        (results %t4 %root %code))))
+  (%log_s (call @format_log %method %target %st))
+  (%log_b (prim str_as_bytes %log_s))
+  ((%out2 %lok %lerr) (bedrock stream_write %out %log_b))
+  (results %out2 %root2 %t2))

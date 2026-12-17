@@ -1,0 +1,22 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; tls_stream_file(file, tls, chunk) -> (cap file, cap tls, bool ok)
+;   TLS twin of plain_stream_file: reads the open file in chunk-byte reads and
+;   writes each chunk with tls_write. chunk 0 sends nothing (HEAD). The file cap is
+;   returned; the caller closes it with fs_close/2.
+
+(program [io fs net crypto] ((%f (cap file)) (%t (cap tls)) (%chunk i64)) -> ((cap file) (cap tls) bool)
+  (%zero (const i64 0))
+  (%tr (const bool true))
+  ((%f_out %t_out %good_out)
+    (theta ((%l_f (cap file) %f) (%l_t (cap tls) %t) (%l_good bool %tr))
+      ((%f2 %rok %data %rerr) (bedrock fs_read %l_f %chunk))
+      (%len (prim bytes_len %data))
+      (%at_eof (prim eq %len %zero))
+      ((%t2 %wok %werr) (bedrock tls_write %l_t %data))
+      (%ok_now (prim and %rok %wok))
+      (%not_eof (prim not %at_eof))
+      (%cont (prim and %ok_now %not_eof))
+      (results %cont %f2 %t2 %ok_now)))
+  (results %f_out %t_out %good_out))

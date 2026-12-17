@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: + in a path is not a space (path decoding, not form decoding).
+(program [] () -> (bool)
+  (%req (const str "GET /a+b HTTP/1.1\r\n\r\n"))
+  (%want (const str "a+b"))
+  ((%code %m %meth %tgt %path) (call @parse_request %req))
+  (%ok (prim str_eq %path %want))
+  (results %ok))

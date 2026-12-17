@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: unknown extensions fall back to application/octet-stream.
+(program [] () -> (bool)
+  (%p (const str "archive.tar.gz"))
+  (%want (const str "application/octet-stream"))
+  (%got (call @mime_for_path %p))
+  (%ok (prim str_eq %got %want))
+  (results %ok))

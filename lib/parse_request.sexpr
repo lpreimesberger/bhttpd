@@ -1,0 +1,81 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; bh_request: pure HTTP/1.x request-line parser and path mapper.
+;
+; parse_request(head) -> (i64 code, i64 mcode, str method, str target, str path)
+;   head    request head text; only the request line is used (up to the first CRLF)
+;   code    0 = ok, 400 = malformed or unsafe target, 405 = method is not GET/HEAD
+;   mcode   1 = GET, 2 = HEAD, 0 = other
+;   method  raw method token (for the request log)
+;   target  raw request target without ?query (for the request log)
+;   path    served relative path: "/" -> "index.html", otherwise the decoded
+;           target with its leading "/" removed. "" when code != 0.
+;
+; Path rules: percent-decoded via @http::url_decode (so "+" is left as-is);
+; the decoded path must start with "/" and must not contain NUL, a backslash,
+; or a ".." segment ("/../" or a trailing "/..").
+
+(program [] ((%head str)) -> (i64 i64 str str str)
+  (%crlf (const str "\r\n"))
+  (%sp (const str " "))
+  (%qm (const str "?"))
+  (%slash (const str "/"))
+  (%http1 (const str "HTTP/1."))
+  (%get (const str "GET"))
+  (%headm (const str "HEAD"))
+  (%root (const str "/"))
+  (%index (const str "index.html"))
+  (%dd_mid (const str "/../"))
+  (%dd_end (const str "/.."))
+  (%nul_b (const bytes #x"00"))
+  (%bs_b (const bytes #x"5c"))
+  (%empty (const str ""))
+  (%c400 (const i64 400))
+  (%c405 (const i64 405))
+  (%c0 (const i64 0))
+  (%m1 (const i64 1))
+  (%m2 (const i64 2))
+  ; ---- request line: METHOD SP TARGET SP VERSION ----
+  ((%line %rest_h %has_crlf) (call @prims/split_once %head %crlf))
+  ((%meth %rest1 %f1) (call @prims/split_once %line %sp))
+  ((%target %ver %f2) (call @prims/split_once %rest1 %sp))
+  ((%path_raw %qs %has_q) (call @prims/cut %target %qm))
+  (%ver_ok (call @prims/has_prefix %ver %http1))
+  (%line_ab (prim and %f1 %f2))
+  (%line_ok (prim and %line_ab %ver_ok))
+  (%is_get (prim str_eq %meth %get))
+  (%is_head (prim str_eq %meth %headm))
+  (%method_ok (prim or %is_get %is_head))
+  ; ---- target: percent-decode and validate ----
+  ((%dec_ok %dec_b) (call @http/url_decode %path_raw))
+  ((%utf_ok %decoded) (prim str_from_bytes %dec_b))
+  ((%nul_ok %nul_s) (prim str_from_bytes %nul_b))
+  ((%bs_ok %bs_s) (prim str_from_bytes %bs_b))
+  (%has_slash (call @prims/has_prefix %decoded %slash))
+  (%has_nul (call @prims/contains %decoded %nul_s))
+  (%has_bs (call @prims/contains %decoded %bs_s))
+  (%has_dd (call @prims/contains %decoded %dd_mid))
+  (%ends_dd (call @prims/has_suffix %decoded %dd_end))
+  (%p_a (prim and %dec_ok %utf_ok))
+  (%p_b (prim and %p_a %has_slash))
+  (%no_nul (prim not %has_nul))
+  (%no_bs (prim not %has_bs))
+  (%no_dd (prim not %has_dd))
+  (%no_end (prim not %ends_dd))
+  (%p_c (prim and %p_b %no_nul))
+  (%p_d (prim and %p_c %no_bs))
+  (%p_e (prim and %p_d %no_dd))
+  (%path_ok (prim and %p_e %no_end))
+  ; ---- map to a served relative path ----
+  (%is_root (prim str_eq %decoded %root))
+  ((%stripped %sfound) (call @prims/strip_prefix %decoded %slash))
+  (%mapped (select %is_root %index %stripped))
+  (%served (select %path_ok %mapped %empty))
+  ; ---- status code and method code ----
+  (%c_path (select %path_ok %c0 %c400))
+  (%c_meth (select %method_ok %c_path %c405))
+  (%code (select %line_ok %c_meth %c400))
+  (%m_get (select %is_get %m1 %c0))
+  (%mcode (select %is_head %m2 %m_get))
+  (results %code %mcode %meth %path_raw %served))

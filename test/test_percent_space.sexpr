@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: %20 decodes to a space in the served path, and + stays a plus.
+(program [] () -> (bool)
+  (%req (const str "GET /hello%20world.txt HTTP/1.1\r\n\r\n"))
+  (%want (const str "hello world.txt"))
+  ((%code %m %meth %tgt %path) (call @parse_request %req))
+  (%ok (prim str_eq %path %want))
+  (results %ok))

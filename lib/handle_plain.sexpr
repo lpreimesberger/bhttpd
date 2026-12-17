@@ -1,0 +1,31 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; handle_plain(out, root, conn) -> (cap stdout, cap fs_root, cap conn)
+;   Serves one HTTP/1.1 request on a plain connection: read the head (one read of
+;   up to 4096 bytes), parse it, answer, and log "METHOD TARGET STATUS\n" to
+;   stdout with stream_write (flushed at once). The connection is returned, not
+;   closed: the caller closes it with conn_close/2.
+
+(program [io fs net] ((%out (cap stdout)) (%root (cap fs_root)) (%c (cap conn))) -> ((cap stdout) (cap fs_root) (cap conn))
+  (%maxread (const i64 4096))
+  (%zero (const i64 0))
+  (%txt (const str "text/plain; charset=utf-8"))
+  ((%c1 %rok %req %rerr) (bedrock conn_read %c %maxread))
+  ((%hok %head) (prim str_from_bytes %req))
+  ((%code %mcode %method %target %path) (call @parse_request %head))
+  (%ok_req (prim eq %code %zero))
+  (%err_s (call @format_head %code %txt %zero))
+  (%err_b (prim str_as_bytes %err_s))
+  ((%c2 %root2 %st)
+    (if %ok_req
+      (then
+        ((%c3 %r3 %s3) (call @plain_send_file %c1 %root %path %mcode))
+        (results %c3 %r3 %s3))
+      (else
+        ((%c4 %w4 %we4) (bedrock conn_write %c1 %err_b))
+        (results %c4 %root %code))))
+  (%log_s (call @format_log %method %target %st))
+  (%log_b (prim str_as_bytes %log_s))
+  ((%out2 %lok %lerr) (bedrock stream_write %out %log_b))
+  (results %out2 %root2 %c2))

@@ -1,0 +1,38 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; bh_mime: pure Content-Type lookup for a served path (by file extension).
+; Input is the mapped relative path (for example "css/site.css").
+; Unknown or missing extensions fall back to application/octet-stream.
+
+(program [] ((%path str)) -> (str)
+  (%e_html (const str ".html"))
+  (%e_css (const str ".css"))
+  (%e_js (const str ".js"))
+  (%e_json (const str ".json"))
+  (%e_txt (const str ".txt"))
+  (%e_svg (const str ".svg"))
+  (%e_png (const str ".png"))
+  (%m_html (const str "text/html; charset=utf-8"))
+  (%m_css (const str "text/css; charset=utf-8"))
+  (%m_js (const str "application/javascript; charset=utf-8"))
+  (%m_json (const str "application/json"))
+  (%m_txt (const str "text/plain; charset=utf-8"))
+  (%m_svg (const str "image/svg+xml"))
+  (%m_png (const str "image/png"))
+  (%m_bin (const str "application/octet-stream"))
+  (%is_html (call @prims/has_suffix %path %e_html))
+  (%is_css (call @prims/has_suffix %path %e_css))
+  (%is_js (call @prims/has_suffix %path %e_js))
+  (%is_json (call @prims/has_suffix %path %e_json))
+  (%is_txt (call @prims/has_suffix %path %e_txt))
+  (%is_svg (call @prims/has_suffix %path %e_svg))
+  (%is_png (call @prims/has_suffix %path %e_png))
+  (%r6 (select %is_png %m_png %m_bin))
+  (%r5 (select %is_svg %m_svg %r6))
+  (%r4 (select %is_txt %m_txt %r5))
+  (%r3 (select %is_json %m_json %r4))
+  (%r2 (select %is_js %m_js %r3))
+  (%r1 (select %is_css %m_css %r2))
+  (%r0 (select %is_html %m_html %r1))
+  (results %r0))

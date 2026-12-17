@@ -1,0 +1,15 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; format_log(method, target, code) -> str: one access-log line, "METHOD TARGET CODE\n".
+
+(program [] ((%method str) (%target str) (%code i64)) -> (str)
+  (%sp (const str " "))
+  (%nl (const str "\n"))
+  (%cs (prim i64_to_str %code))
+  (%s1 (prim str_concat %method %sp))
+  (%s2 (prim str_concat %s1 %target))
+  (%s3 (prim str_concat %s2 %sp))
+  (%s4 (prim str_concat %s3 %cs))
+  (%s5 (prim str_concat %s4 %nl))
+  (results %s5))

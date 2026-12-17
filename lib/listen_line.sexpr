@@ -1,0 +1,12 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; listen_line(port) -> str: the startup log line, "listening on port N\n".
+
+(program [] ((%port i64)) -> (str)
+  (%a (const str "listening on port "))
+  (%nl (const str "\n"))
+  (%ps (prim i64_to_str %port))
+  (%s1 (prim str_concat %a %ps))
+  (%s2 (prim str_concat %s1 %nl))
+  (results %s2))
