@@ -1,0 +1,88 @@
+name: build
+
+# Builds and signs dist/bhttpd.bnr. Secrets are only available on pushes and
+# manual runs in this repository, never on pull requests from forks.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Binaric compiler release to build with (tag in lpreimesberger/Binaric).
+  BINARIC_VERSION: "0.1+4"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require author signing key
+        env:
+          AUT_KEY: ${{ secrets.AUT_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$AUT_KEY" ]; then
+            echo "::error::Secret AUT_KEY is not set (or not exposed to this run)."
+            exit 1
+          fi
+
+      - name: Install binaric ${{ env.BINARIC_VERSION }}
+        run: |
+          set -euo pipefail
+          tag="${BINARIC_VERSION//+/%2B}"
+          url="https://github.com/lpreimesberger/Binaric/releases/download/${tag}/binaric-x86_64-unknown-linux-gnu.tar.gz"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "$url" -o /tmp/binaric.tgz
+          tar xzf /tmp/binaric.tgz -C "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/binaric"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/binaric" --version
+
+      - name: Import sources into the store
+        run: |
+          set -euo pipefail
+          binaric project import-dir lib
+          binaric project import-dir test
+
+      - name: Check
+        run: binaric project check
+
+      - name: Test
+        run: binaric project test
+
+      - name: Build unsigned bundle
+        run: binaric project build --all
+
+      - name: Sign bundle with AUT_KEY
+        env:
+          AUT_KEY: ${{ secrets.AUT_KEY }}
+        run: binaric bundle sign dist/bhttpd.bnr --key env:AUT_KEY
+
+      - name: Verify signature against committed author key
+        # Fails if AUT_KEY does not match keys/author.bpub.json.
+        run: |
+          set -euo pipefail
+          binaric bundle verify dist/bhttpd.bnr \
+            --trust keys/author.bpub.json --require-signed
+
+      - name: Generate SBOM
+        run: binaric project sbom -o dist/bhttpd.cdx.json
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bhttpd
+          path: |
+            dist/bhttpd.bnr
+            dist/bhttpd.cdx.json
+          if-no-files-found: error
+          retention-days: 30
