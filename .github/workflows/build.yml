@@ -1,9 +1,12 @@
 name: build
 
-# Builds, signs and releases dist/bhttpd.bnr. Secrets are only available on
-# pushes and manual runs in this repository, never on pull requests from forks.
+# Builds and tests every pull request to main. Only a push to main (or a manual run
+# of main) signs dist/bhttpd.bnr and publishes a numbered release. Secrets are not
+# used on pull requests, so a PR never signs or releases anything.
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
   workflow_dispatch:
 
@@ -24,10 +27,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Only a run on main signs and releases. Everything else only builds and tests.
+    env:
+      RELEASE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Require author signing key
+        if: env.RELEASE == 'true'
         env:
           AUT_KEY: ${{ secrets.AUT_KEY }}
         run: |
@@ -65,12 +72,14 @@ jobs:
         run: binaric project build --all
 
       - name: Sign bundle with AUT_KEY
+        if: env.RELEASE == 'true'
         env:
           AUT_KEY: ${{ secrets.AUT_KEY }}
         run: binaric bundle sign dist/bhttpd.bnr --key env:AUT_KEY
 
       - name: Verify signature against committed author key
         # Fails if AUT_KEY does not match keys/author.bpub.json.
+        if: env.RELEASE == 'true'
         run: |
           set -euo pipefail
           binaric bundle verify dist/bhttpd.bnr \
@@ -90,6 +99,7 @@ jobs:
           retention-days: 30
 
       - name: Pick next build number
+        if: env.RELEASE == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -103,6 +113,7 @@ jobs:
           echo "Next release: 0.1+$build"
 
       - name: Create release
+        if: env.RELEASE == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
