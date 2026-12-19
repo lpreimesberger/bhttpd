@@ -1,0 +1,12 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; file_etag(root, path, limit) -> (cap fs_root, bool ok, bytes data, str hex)
+;   Reads the file with read_file_all and returns the SHA-256 of its content as 64 hex
+;   digits. The caller forms the quoted ETag, so it can add a suffix for a gzip variant.
+;   The bytes are returned too, so the caller can send them without reading the file again.
+
+(program [fs crypto] ((%root (cap fs_root)) (%path bytes) (%limit i64)) -> ((cap fs_root) bool bytes str)
+  ((%root1 %ok %data) (call @read_file_all %root %path %limit))
+  (%hex (call @sha256_hex %data))
+  (results %root1 %ok %data %hex))

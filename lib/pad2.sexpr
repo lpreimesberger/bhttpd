@@ -1,0 +1,13 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; pad2(n) -> str: n as two decimal digits, zero-padded (n is 0..99).
+
+(program [] ((%n i64)) -> (str)
+  (%ten (const i64 10))
+  (%zero_s (const str "0"))
+  (%s (prim i64_to_str %n))
+  (%lt (prim lt %n %ten))
+  (%padded (prim str_concat %zero_s %s))
+  (%out (select %lt %padded %s))
+  (results %out))

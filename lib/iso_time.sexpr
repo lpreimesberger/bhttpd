@@ -1,0 +1,30 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; iso_time(ms) -> str: "YYYY-MM-DDTHH:MM:SSZ" (UTC) for Unix epoch milliseconds ms. Used in the
+;   access log.
+
+(program [] ((%ms i64)) -> (str)
+  (%dash (const str "-"))
+  (%tee (const str "T"))
+  (%colon (const str ":"))
+  (%z (const str "Z"))
+  ((%y %m %d %hh %mi %ss %wd) (call @civil_parts %ms))
+  (%ys (prim i64_to_str %y))
+  (%ms_s (call @pad2 %m))
+  (%ds (call @pad2 %d))
+  (%hhs (call @pad2 %hh))
+  (%mis (call @pad2 %mi))
+  (%sss (call @pad2 %ss))
+  (%s1 (prim str_concat %ys %dash))
+  (%s2 (prim str_concat %s1 %ms_s))
+  (%s3 (prim str_concat %s2 %dash))
+  (%s4 (prim str_concat %s3 %ds))
+  (%s5 (prim str_concat %s4 %tee))
+  (%s6 (prim str_concat %s5 %hhs))
+  (%s7 (prim str_concat %s6 %colon))
+  (%s8 (prim str_concat %s7 %mis))
+  (%s9 (prim str_concat %s8 %colon))
+  (%s10 (prim str_concat %s9 %sss))
+  (%out (prim str_concat %s10 %z))
+  (results %out))

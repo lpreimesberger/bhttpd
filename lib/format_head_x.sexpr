@@ -1,0 +1,32 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; format_head_x(code, mime, len, extra) -> str: the full HTTP/1.1 response head, CRLF-terminated.
+;   "HTTP/1.1 <code> <reason>" then the security headers (Server, nosniff, clickjacking,
+;   CSP, cross-origin isolation, Permissions-Policy), then extra, then
+;   "Content-Type: <mime>", "Content-Length: <len>", and a blank line.
+;   extra is a block of header lines, each prefixed with CRLF, or "" for none. The caller
+;   puts the Connection header in extra, so every response states whether it keeps the
+;   connection open.
+
+(program [] ((%code i64) (%mime str) (%len i64) (%extra str)) -> (str)
+  (%p_http (const str "HTTP/1.1 "))
+  (%p_sp (const str " "))
+  (%p_sec (const str "\r\nServer: bhttpd (Binaric)\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'\r\nCross-Origin-Embedder-Policy: require-corp\r\nCross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Resource-Policy: same-origin\r\nPermissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()"))
+  (%p_ct (const str "\r\nContent-Type: "))
+  (%p_cl (const str "\r\nContent-Length: "))
+  (%p_end (const str "\r\n\r\n"))
+  (%reason (call @reason_phrase %code))
+  (%cs (prim i64_to_str %code))
+  (%ls (prim i64_to_str %len))
+  (%s1 (prim str_concat %p_http %cs))
+  (%s2 (prim str_concat %s1 %p_sp))
+  (%s3 (prim str_concat %s2 %reason))
+  (%s4 (prim str_concat %s3 %p_sec))
+  (%s5 (prim str_concat %s4 %extra))
+  (%s6 (prim str_concat %s5 %p_ct))
+  (%s7 (prim str_concat %s6 %mime))
+  (%s8 (prim str_concat %s7 %p_cl))
+  (%s9 (prim str_concat %s8 %ls))
+  (%s10 (prim str_concat %s9 %p_end))
+  (results %s10))

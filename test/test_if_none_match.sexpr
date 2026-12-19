@@ -1,0 +1,14 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: If-None-Match is read when present and is "" when absent.
+(program [] () -> (bool)
+  (%req (const str "GET / HTTP/1.1\r\nHost: x\r\nIf-None-Match: \"abc123\"\r\n\r\n"))
+  (%want (const str "\"abc123\""))
+  (%none (const str "GET / HTTP/1.1\r\nHost: x\r\n\r\n"))
+  (%empty (const str ""))
+  (%got (call @if_none_match %req))
+  (%got2 (call @if_none_match %none))
+  (%ok1 (prim str_eq %got %want))
+  (%ok2 (prim str_eq %got2 %empty))
+  (%ok (prim and %ok1 %ok2))
+  (results %ok))

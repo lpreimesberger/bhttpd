@@ -1,24 +1,15 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; format_head(code, mime, len) -> str: the full HTTP/1.1 response head, CRLF-terminated,
-;   "HTTP/1.1 <code> <reason>\r\nContent-Type: <mime>\r\nContent-Length: <len>\r\nConnection: close\r\n\r\n".
+; format_head(code, mime, len, now) -> str: format_head_x with a Date header (from now,
+;   Unix epoch ms), "Cache-Control: no-store" and "Connection: close". Used for error and
+;   404 responses, which must never be stored by a cache and always close the connection.
 
-(program [] ((%code i64) (%mime str) (%len i64)) -> (str)
-  (%p_http (const str "HTTP/1.1 "))
-  (%p_sp (const str " "))
-  (%p_ct (const str "\r\nContent-Type: "))
-  (%p_cl (const str "\r\nContent-Length: "))
-  (%p_end (const str "\r\nConnection: close\r\n\r\n"))
-  (%reason (call @reason_phrase %code))
-  (%cs (prim i64_to_str %code))
-  (%ls (prim i64_to_str %len))
-  (%s1 (prim str_concat %p_http %cs))
-  (%s2 (prim str_concat %s1 %p_sp))
-  (%s3 (prim str_concat %s2 %reason))
-  (%s4 (prim str_concat %s3 %p_ct))
-  (%s5 (prim str_concat %s4 %mime))
-  (%s6 (prim str_concat %s5 %p_cl))
-  (%s7 (prim str_concat %s6 %ls))
-  (%s8 (prim str_concat %s7 %p_end))
-  (results %s8))
+(program [] ((%code i64) (%mime str) (%len i64) (%now i64)) -> (str)
+  (%p_date (const str "\r\nDate: "))
+  (%nc (const str "\r\nCache-Control: no-store\r\nConnection: close"))
+  (%date (call @http_date %now))
+  (%dh (prim str_concat %p_date %date))
+  (%extra (prim str_concat %dh %nc))
+  (%h (call @format_head_x %code %mime %len %extra))
+  (results %h))

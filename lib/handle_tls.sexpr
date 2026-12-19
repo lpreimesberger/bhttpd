@@ -1,29 +1,58 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; handle_tls(out, root, tls) -> (cap stdout, cap fs_root, cap tls)
-;   TLS twin of handle_plain: one request over an established TLS session (tls_read
-;   / tls_write), logged with stream_write. The tls cap is returned, not closed.
+; handle_tls(tx, root, tls, now, peer, allow) -> (cap tx, cap fs_root, cap tls, bool more)
+;   TLS twin of handle_plain: one request over an established TLS session (tls_read /
+;   tls_write), with the same rules for more (see handle_plain). The tls cap is returned,
+;   not closed. Log lines go to the log channel tx.
 
-(program [io fs net crypto] ((%out (cap stdout)) (%root (cap fs_root)) (%t (cap tls))) -> ((cap stdout) (cap fs_root) (cap tls))
+(program [io fs net crypto clock sched] ((%tx (cap tx)) (%root (cap fs_root)) (%t (cap tls)) (%now i64) (%peer str) (%allow bool)) -> ((cap tx) (cap fs_root) (cap tls) bool)
   (%maxread (const i64 4096))
   (%zero (const i64 0))
+  (%c404 (const i64 404))
   (%txt (const str "text/plain; charset=utf-8"))
+  (%crlf2 (const str "\r\n\r\n"))
+  (%empty_s (const str ""))
+  (%conn_ka (const str "\r\nConnection: keep-alive"))
+  (%conn_cl (const str "\r\nConnection: close"))
+  (%f (const bool false))
   ((%t1 %rok %req %rerr) (bedrock tls_read %t %maxread))
-  ((%hok %head) (prim str_from_bytes %req))
-  ((%code %mcode %method %target %path) (call @parse_request %head))
-  (%ok_req (prim eq %code %zero))
-  (%err_s (call @format_head %code %txt %zero))
-  (%err_b (prim str_as_bytes %err_s))
-  ((%t2 %root2 %st)
-    (if %ok_req
+  (%blen (prim bytes_len %req))
+  (%has (prim lt %zero %blen))
+  (%got (prim and %rok %has))
+  ((%tx2 %root2 %t2 %more)
+    (if %got
       (then
-        ((%t3 %r3 %s3) (call @tls_send_file %t1 %root %path %mcode))
-        (results %t3 %r3 %s3))
+        ((%hok %head) (prim str_from_bytes %req))
+        ((%code %mcode %method %target %path) (call @parse_request %head))
+        ((%inm %ims %ae) (call @request_headers %head))
+        ((%rk %rbody) (call @request_flags %head))
+        ((%pre %post %fnd) (call @prims/split_once %head %crlf2))
+        (%post_empty (prim str_eq %post %empty_s))
+        (%exact (prim and %fnd %post_empty))
+        (%ok_req (prim eq %code %zero))
+        (%keep0 (prim and %rk %exact))
+        (%keep1 (prim and %keep0 %ok_req))
+        (%keep (prim and %keep1 %allow))
+        (%conn_h (select %keep %conn_ka %conn_cl))
+        (%txt_err (const str "text/plain; charset=utf-8"))
+        (%err_s (call @format_head %code %txt %zero %now))
+        (%err_b (prim str_as_bytes %err_s))
+        ((%t3 %root3 %st)
+          (if %ok_req
+            (then
+              ((%t4 %r4 %s4) (call @tls_send_file %t1 %root %path %mcode %inm %ims %ae %now %conn_h))
+              (results %t4 %r4 %s4))
+            (else
+              ((%t5 %w5 %we5) (bedrock tls_write %t1 %err_b))
+              (results %t5 %root %code))))
+        (%is404 (prim eq %st %c404))
+        (%not404 (prim not %is404))
+        (%more (prim and %keep %not404))
+        (%log_s (call @format_log %now %peer %method %target %st))
+        (%log_b (prim str_as_bytes %log_s))
+        ((%tx3 %lok %lerr) (bedrock chan_send %tx %log_b))
+        (results %tx3 %root3 %t3 %more))
       (else
-        ((%t4 %w4 %we4) (bedrock tls_write %t1 %err_b))
-        (results %t4 %root %code))))
-  (%log_s (call @format_log %method %target %st))
-  (%log_b (prim str_as_bytes %log_s))
-  ((%out2 %lok %lerr) (bedrock stream_write %out %log_b))
-  (results %out2 %root2 %t2))
+        (results %tx %root %t1 %f))))
+  (results %tx2 %root2 %t2 %more))

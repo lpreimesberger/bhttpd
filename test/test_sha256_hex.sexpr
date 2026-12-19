@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: sha256_hex("abc") is the FIPS 180-2 test vector.
+(program [crypto] () -> (bool)
+  (%data (const bytes #x"616263"))
+  (%want (const str "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+  (%hex (call @sha256_hex %data))
+  (%ok (prim str_eq %hex %want))
+  (results %ok))

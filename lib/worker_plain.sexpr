@@ -1,0 +1,28 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; worker_plain(conn, root, tx, now, peer) -> (): the spawned task for one plain connection.
+;   It sets the socket timeouts (read and idle 5 s, write 10 s), then serves requests on the
+;   connection with handle_plain while each response leaves it open, up to 100 requests.
+;   Then it closes the connection, its fs root and its log sender. A client that stalls or
+;   goes idle past the read timeout ends the loop silently.
+;   The Date and log time of a second or later request on a connection are the accept time
+;   (the task has no clock cap), so they can lag by up to the idle timeout.
+
+(program [io fs net crypto clock sched] ((%conn (cap conn)) (%root (cap fs_root)) (%tx (cap tx)) (%now i64) (%peer str)) -> ()
+  (%rd (const i64 5000))
+  (%wr (const i64 10000))
+  (%lim (const i64 99))
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  ((%c0 %tok %terr) (bedrock conn_set_timeouts %conn %rd %wr))
+  ((%t_o %r_o %c_o %n_o)
+    (theta ((%l_tx (cap tx) %tx) (%l_root (cap fs_root) %root) (%l_conn (cap conn) %c0) (%l_cnt i64 %zero))
+      (%allow (prim lt %l_cnt %lim))
+      ((%t2 %r2 %c2 %m2) (call @handle_plain %l_tx %l_root %l_conn %now %peer %allow))
+      (%cnt_n (prim add %l_cnt %one))
+      (results %m2 %t2 %r2 %c2 %cnt_n)))
+  ((%rc %rce) (bedrock fs_root_close/2 %r_o))
+  ((%tc %tce) (bedrock tx_close/2 %t_o))
+  ((%cc %cce) (bedrock conn_close/2 %c_o))
+  (results))

@@ -1,0 +1,17 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; header_value(head, sep_c, sep_l) -> str: the value of one request header, or "" when absent.
+;   sep_c and sep_l are the header line starts in the two spellings the server recognises,
+;   each with the CRLF before it and the single space after the colon, e.g.
+;   "\r\nIf-None-Match: " and "\r\nif-none-match: ". The value runs to the next CRLF.
+
+(program [] ((%head str) (%sep_c str) (%sep_l str)) -> (str)
+  (%crlf (const str "\r\n"))
+  (%empty (const str ""))
+  ((%b1 %a1 %f1) (call @prims/split_once %head %sep_c))
+  ((%b2 %a2 %f2) (call @prims/split_once %head %sep_l))
+  (%src2 (select %f2 %a2 %empty))
+  (%src (select %f1 %a1 %src2))
+  ((%val %rest %f3) (call @prims/split_once %src %crlf))
+  (results %val))

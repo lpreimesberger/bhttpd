@@ -1,0 +1,19 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; compressible_mime(mime) -> bool: true for text/*, JavaScript, JSON and SVG content types,
+;   which gzip well. Images and octet streams are sent as they are.
+
+(program [] ((%mime str)) -> (bool)
+  (%s_text (const str "text/"))
+  (%s_js (const str "javascript"))
+  (%s_json (const str "json"))
+  (%s_svg (const str "svg"))
+  (%t1 (call @prims/contains %mime %s_text))
+  (%t2 (call @prims/contains %mime %s_js))
+  (%t3 (call @prims/contains %mime %s_json))
+  (%t4 (call @prims/contains %mime %s_svg))
+  (%u1 (prim or %t1 %t2))
+  (%u2 (prim or %u1 %t3))
+  (%u3 (prim or %u2 %t4))
+  (results %u3))

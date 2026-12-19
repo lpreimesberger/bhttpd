@@ -1,0 +1,19 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; if_none_match(head) -> str: the value of the If-None-Match request header, trimmed of
+;   the single space after the colon, or "" when the header is absent. Only the
+;   canonical spelling "If-None-Match: " and the lowercase "if-none-match: " are
+;   recognised. The head is the request text read by the handler.
+
+(program [] ((%head str)) -> (str)
+  (%sep_c (const str "\r\nIf-None-Match: "))
+  (%sep_l (const str "\r\nif-none-match: "))
+  (%crlf (const str "\r\n"))
+  (%empty (const str ""))
+  ((%b1 %a1 %f1) (call @prims/split_once %head %sep_c))
+  ((%b2 %a2 %f2) (call @prims/split_once %head %sep_l))
+  (%src2 (select %f2 %a2 %empty))
+  (%src (select %f1 %a1 %src2))
+  ((%val %rest %f3) (call @prims/split_once %src %crlf))
+  (results %val))

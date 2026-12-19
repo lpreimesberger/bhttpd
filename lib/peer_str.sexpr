@@ -1,0 +1,15 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; peer_str(ok, ip, port) -> str: "ip:port" for a connection's remote address, or "-" when
+;   the address could not be read (ok false). ip is the bytes from conn_peer_addr.
+
+(program [] ((%ok bool) (%ip bytes) (%port i64)) -> (str)
+  (%dash (const str "-"))
+  (%colon (const str ":"))
+  ((%sok %ips) (prim str_from_bytes %ip))
+  (%ps (prim i64_to_str %port))
+  (%s1 (prim str_concat %ips %colon))
+  (%s2 (prim str_concat %s1 %ps))
+  (%out (select %ok %s2 %dash))
+  (results %out))

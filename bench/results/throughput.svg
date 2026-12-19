@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" font-family="Georgia, serif" font-size="13">
+<rect width="800" height="420" fill="#f6f1e7"/>
+<text x="90" y="28" font-size="17" fill="#1d2a2f">Throughput: same 2612-byte page, identity encoding</text>
+<line x1="90" x2="550" y1="360.0" y2="360.0" stroke="#e2d9c6"/>
+<text x="82" y="364.0" text-anchor="end" fill="#1d2a2f">100</text>
+<line x1="90" x2="550" y1="282.5" y2="282.5" stroke="#e2d9c6"/>
+<text x="82" y="286.5" text-anchor="end" fill="#1d2a2f">1,000</text>
+<line x1="90" x2="550" y1="205.0" y2="205.0" stroke="#e2d9c6"/>
+<text x="82" y="209.0" text-anchor="end" fill="#1d2a2f">10,000</text>
+<line x1="90" x2="550" y1="127.5" y2="127.5" stroke="#e2d9c6"/>
+<text x="82" y="131.5" text-anchor="end" fill="#1d2a2f">100,000</text>
+<line x1="90" x2="550" y1="50.0" y2="50.0" stroke="#e2d9c6"/>
+<text x="82" y="54.0" text-anchor="end" fill="#1d2a2f">1,000,000</text>
+<text x="90.0" y="380" text-anchor="middle" fill="#1d2a2f">1</text>
+<text x="243.3" y="380" text-anchor="middle" fill="#1d2a2f">10</text>
+<text x="396.7" y="380" text-anchor="middle" fill="#1d2a2f">50</text>
+<text x="550.0" y="380" text-anchor="middle" fill="#1d2a2f">200</text>
+<text x="320.0" y="406" text-anchor="middle" fill="#1d2a2f">concurrent connections (oha -c)</text>
+<text transform="translate(18,205.0) rotate(-90)" text-anchor="middle" fill="#1d2a2f">requests per second (log scale)</text>
+<polyline points="90.0,192.9 243.3,126.1 396.7,112.2 550.0,108.0" fill="none" stroke="#2f6f73" stroke-width="2.5"/>
+<circle cx="90.0" cy="192.9" r="4" fill="#2f6f73"/>
+<circle cx="243.3" cy="126.1" r="4" fill="#2f6f73"/>
+<circle cx="396.7" cy="112.2" r="4" fill="#2f6f73"/>
+<circle cx="550.0" cy="108.0" r="4" fill="#2f6f73"/>
+<line x1="568" x2="590" y1="70" y2="70" stroke="#2f6f73" stroke-width="2.5"/>
+<text x="596" y="74" fill="#1d2a2f">nginx</text>
+<polyline points="90.0,233.9 243.3,173.7 396.7,167.1 550.0,176.5" fill="none" stroke="#c4572a" stroke-width="2.5"/>
+<circle cx="90.0" cy="233.9" r="4" fill="#c4572a"/>
+<circle cx="243.3" cy="173.7" r="4" fill="#c4572a"/>
+<circle cx="396.7" cy="167.1" r="4" fill="#c4572a"/>
+<circle cx="550.0" cy="176.5" r="4" fill="#c4572a"/>
+<line x1="568" x2="590" y1="92" y2="92" stroke="#c4572a" stroke-width="2.5"/>
+<text x="596" y="96" fill="#1d2a2f">bhttpd native (ELF)</text>
+<polyline points="90.0,348.1 243.3,278.8 396.7,273.6 550.0,275.3" fill="none" stroke="#6b6a63" stroke-width="2.5"/>
+<circle cx="90.0" cy="348.1" r="4" fill="#6b6a63"/>
+<circle cx="243.3" cy="278.8" r="4" fill="#6b6a63"/>
+<circle cx="396.7" cy="273.6" r="4" fill="#6b6a63"/>
+<circle cx="550.0" cy="275.3" r="4" fill="#6b6a63"/>
+<line x1="568" x2="590" y1="114" y2="114" stroke="#6b6a63" stroke-width="2.5"/>
+<text x="596" y="118" fill="#1d2a2f">bhttpd bundle (Binaric runtime)</text>
+</svg>

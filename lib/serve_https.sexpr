@@ -1,63 +1,35 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; serve_https(out, fs, net, host, port, max_reqs)
-;     -> (cap stdout, cap fs_root, cap net, bool ok, i64 err)
-;   TLS 1.3 static server, same loop as serve_http. Each accepted conn gets a TLS
-;   handshake (tls_accept, which keeps the conn cap), then one request via
-;   tls_read/tls_write. tls_close/2 and conn_close/2 both run on every path.
-;   The cert and key come from the host (--tls-cert / --tls-key).
+; serve_https(out, sch, fs, net, clk, host, port, max_reqs)
+;     -> (cap sched, cap fs_root, cap net, cap clock, bool ok, i64 err)
+;   Plain HTTP/1.1 static server, one task per connection. It makes a log channel and spawns
+;   log_writer, the only task that owns stdout, then runs serve_loop. Each connection
+;   gets its own task (worker_plain / worker_tls), which keeps it open for keep-alive requests.
+;   Needs --allow-sched at run time.
+;   Stops after max_reqs connections when max_reqs > 0, or serves forever when max_reqs == 0.
+;   The host reclaims stdout when log_writer returns it.
 
-(program [io fs net crypto] ((%out (cap stdout)) (%fs (cap fs_root)) (%net (cap net)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap stdout) (cap fs_root) (cap net) bool i64)
-  (%zero (const i64 0))
-  (%one (const i64 1))
-  (%t (const bool true))
+(program [io fs net crypto clock sched] ((%out (cap stdout)) (%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) bool i64)
   (%f (const bool false))
-  (%lp_s (call @listen_line %port))
-  (%lp_b (prim str_as_bytes %lp_s))
-  ((%net1 %lres) (bedrock net_listen %net %host %port))
-  ((%o_a %f_a %n_a %ok_a %err_a)
-    (match %lres
-      (arm 0 (%lst0 %bport)
-        ((%out1 %lw1 %lwe1) (bedrock stream_write %out %lp_b))
-        ((%o_f %f_f %lst_f %cnt_f %ok_f)
-          (theta ((%l_out (cap stdout) %out1) (%l_fs (cap fs_root) %fs) (%l_lst (cap listener) %lst0) (%l_cnt i64 %zero) (%l_ok bool %t))
-            ((%lst2 %ares) (bedrock net_accept %l_lst))
-            ((%o3 %f3 %lst3 %acc)
-              (match %ares
-                (arm 0 (%conn)
-                  ((%conn2 %tres) (bedrock tls_accept %conn))
-                  ((%o4 %f4 %a4)
-                    (match %tres
-                      (arm 0 (%tls)
-                        ((%o5 %f5 %t5) (call @handle_tls %l_out %l_fs %tls))
-                        ((%tc5 %tce5) (bedrock tls_close/2 %t5))
-                        ; seq orders the conn close after the TLS session has been closed.
-                        ; Independent cap chains are unordered, and closing the conn while
-                        ; the TLS session is still live tears it down under the handler.
-                        ((%conn3 %tcx5 %tcex5) (seq %conn2 %tc5 %tce5))
-                        ((%cc5 %cce5) (bedrock conn_close/2 %conn3))
-                        (results %o5 %f5 %t))
-                      (arm 1 (%terr)
-                        ((%cc6 %cce6) (bedrock conn_close/2 %conn2))
-                        (results %l_out %l_fs %f)))
-                  )
-                  (results %o4 %f4 %lst2 %a4))
-                (arm 1 (%aerr)
-                  (results %l_out %l_fs %lst2 %f)))
-              )
-            (%inc (select %acc %one %zero))
-            (%cnt_next (prim add %l_cnt %inc))
-            (%unlimited (prim eq %max_reqs %zero))
-            (%below (prim lt %cnt_next %max_reqs))
-            (%more (prim or %unlimited %below))
-            (%cont (prim and %acc %more))
-            (results %cont %o3 %f3 %lst3 %cnt_next %acc))
-          )
-        ((%lcl %lcerr) (bedrock listener_close/2 %lst_f))
-        (%ok_done (prim and %ok_f %lcl))
-        (results %o_f %f_f %net1 %ok_done %lcerr))
-      (arm 1 (%lerr)
-        (results %out %fs %net1 %f %lerr)))
-    )
-  (results %o_a %f_a %n_a %ok_a %err_a))
+  ((%sch1 %cres) (bedrock chan_new %sch))
+  ((%sch_o %fs_o %net_o %clk_o %ok_o %err_o)
+    (match %cres
+      (arm 0 (%tx %rx)
+        ((%sch2 %spres) (spawn @log_writer %sch1 %out %rx))
+        ((%sch_b %fs_b %net_b %clk_b %ok_b %err_b)
+          (match %spres
+            (arm 0 ()
+              ((%sch3 %fs3 %net3 %clk3 %tx3 %ok3 %err3) (call @serve_loop_tls %sch2 %fs %net %clk %tx %host %port %max_reqs))
+              ((%tcl3 %tcle3) (bedrock tx_close/2 %tx3))
+              (results %sch3 %fs3 %net3 %clk3 %ok3 %err3))
+            (arm 1 (%ro %rrx %rerr)
+              ((%soc %soe) (bedrock stream_close/2 %ro))
+              ((%rcl %rcle) (bedrock rx_close/2 %rrx))
+              ((%tcl %tcle) (bedrock tx_close/2 %tx))
+              (results %sch2 %fs %net %clk %f %rerr))))
+        (results %sch_b %fs_b %net_b %clk_b %ok_b %err_b))
+      (arm 1 (%cerr)
+        ((%soc2 %soe2) (bedrock stream_close/2 %out))
+        (results %sch1 %fs %net %clk %f %cerr))))
+  (results %sch_o %fs_o %net_o %clk_o %ok_o %err_o))

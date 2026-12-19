@@ -1,0 +1,37 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; worker_tls(conn, root, tx, now, peer) -> (): the spawned task for one TLS connection.
+;   It sets the socket timeouts (before the handshake, so a silent client cannot hold the task),
+;   runs the TLS handshake, then serves requests with handle_tls while each response leaves the
+;   session open (up to 100). It then closes the TLS session before the connection (seq orders
+;   them: closing the conn under a live session tears it down), and closes the fs root and log
+;   sender. A failed handshake closes the connection.
+
+(program [io fs net crypto clock sched] ((%conn (cap conn)) (%root (cap fs_root)) (%tx (cap tx)) (%now i64) (%peer str)) -> ()
+  (%rd (const i64 5000))
+  (%wr (const i64 10000))
+  (%lim (const i64 99))
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  ((%c0 %tok %terr) (bedrock conn_set_timeouts %conn %rd %wr))
+  ((%conn2 %tres) (bedrock tls_accept %c0))
+  ((%root_o %tx_o)
+    (match %tres
+      (arm 0 (%tls)
+        ((%t_t %r_t %s_t %n_t)
+          (theta ((%l_tx (cap tx) %tx) (%l_root (cap fs_root) %root) (%l_tls (cap tls) %tls) (%l_cnt i64 %zero))
+            (%allow (prim lt %l_cnt %lim))
+            ((%t2 %r2 %s2 %m2) (call @handle_tls %l_tx %l_root %l_tls %now %peer %allow))
+            (%cnt_n (prim add %l_cnt %one))
+            (results %m2 %t2 %r2 %s2 %cnt_n)))
+        ((%tc %tce) (bedrock tls_close/2 %s_t))
+        ((%conn3 %sa %sb) (seq %conn2 %tc %tce))
+        ((%cc %cce) (bedrock conn_close/2 %conn3))
+        (results %r_t %t_t))
+      (arm 1 (%terr2)
+        ((%cc2 %cce2) (bedrock conn_close/2 %conn2))
+        (results %root %tx))))
+  ((%rc %rce) (bedrock fs_root_close/2 %root_o))
+  ((%tcl %tcle) (bedrock tx_close/2 %tx_o))
+  (results))

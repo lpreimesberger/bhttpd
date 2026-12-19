@@ -1,0 +1,14 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: the GET 404 response starts with "HTTP/1.1 404".
+(program [] () -> (bool)
+  (%want (const bytes #x"485454502f312e3120343034"))
+  (%n (const i64 12))
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%now (const i64 1700000000000))
+  (%resp (call @not_found_response %one %now))
+  ((%ok %pre) (prim bytes_slice %resp %zero %n))
+  (%same (prim bytes_eq %pre %want))
+  (%ok2 (prim and %ok %same))
+  (results %ok2))

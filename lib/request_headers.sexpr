@@ -1,0 +1,18 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; request_headers(head) -> (str inm, str ims, str ae)
+;   The If-None-Match, If-Modified-Since and Accept-Encoding values of one request head,
+;   each "" when absent. Only the canonical and all-lowercase spellings are recognised.
+
+(program [] ((%head str)) -> (str str str)
+  (%c_inm (const str "\r\nIf-None-Match: "))
+  (%l_inm (const str "\r\nif-none-match: "))
+  (%c_ims (const str "\r\nIf-Modified-Since: "))
+  (%l_ims (const str "\r\nif-modified-since: "))
+  (%c_ae (const str "\r\nAccept-Encoding: "))
+  (%l_ae (const str "\r\naccept-encoding: "))
+  (%inm (call @header_value %head %c_inm %l_inm))
+  (%ims (call @header_value %head %c_ims %l_ims))
+  (%ae (call @header_value %head %c_ae %l_ae))
+  (results %inm %ims %ae))
