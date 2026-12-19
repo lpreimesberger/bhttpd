@@ -1,0 +1,39 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; read_file_all(root, path, limit) -> (cap fs_root, bool ok, bytes data)
+;   Opens path read-only, reads it to EOF in 4096-byte chunks into one bytes value, and
+;   closes it with fs_close/2. ok is false when the open or a read fails, or when the
+;   file is longer than limit bytes. The caller checks ok before using data.
+
+(program [fs] ((%root (cap fs_root)) (%path bytes) (%limit i64)) -> ((cap fs_root) bool bytes)
+  (%mode (const i64 1))
+  (%zero (const i64 0))
+  (%chunk (const i64 4096))
+  (%t (const bool true))
+  (%f_c (const bool false))
+  (%empty (const bytes #x""))
+  ((%root1 %opened) (bedrock fs_open %root %path %mode))
+  ((%ok %data)
+    (match %opened
+      (arm 0 (%file)
+        ((%fo %ok_o %data_o)
+          (theta ((%l_f (cap file) %file) (%l_ok bool %t) (%l_acc bytes %empty))
+            ((%f2 %rok %chunk_b %rerr) (bedrock fs_read %l_f %chunk))
+            (%len (prim bytes_len %chunk_b))
+            (%at_eof (prim eq %len %zero))
+            (%acc2 (prim bytes_concat %l_acc %chunk_b))
+            (%acc_len (prim bytes_len %acc2))
+            (%over (prim lt %limit %acc_len))
+            (%not_over (prim not %over))
+            (%ok_now (prim and %rok %not_over))
+            (%not_eof (prim not %at_eof))
+            (%cont (prim and %ok_now %not_eof))
+            (results %cont %f2 %ok_now %acc2)))
+        ((%cok %cerr) (bedrock fs_close/2 %fo))
+        (%ok_fin (prim and %ok_o %cok))
+        (results %ok_fin %data_o))
+      (arm 1 (%oerr)
+        (results %f_c %empty)))
+  )
+  (results %root1 %ok %data))

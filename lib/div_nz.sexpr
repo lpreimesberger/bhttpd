@@ -1,0 +1,8 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; div_nz(a, b) -> i64: a / b for b != 0 (signed). Returns 0 when b is 0.
+
+(program [] ((%a i64) (%b i64)) -> (i64)
+  ((%ok %q) (prim div_s %a %b))
+  (results %q))

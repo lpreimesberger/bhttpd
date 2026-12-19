@@ -103,20 +103,26 @@ head -c 131072 /dev/urandom > www/large.bin
 Plain HTTP, 7 requests then exit:
 
 ```sh
-binaric run dist/bhttpd.bnr --root serve_http --allow-net any \
+binaric run dist/bhttpd.bnr --root serve_http --allow-net any --allow-crypto --allow-sched \
   --fs-root /tmp/bhttpd-test/www 127.0.0.1 8080 7
 ```
 
 HTTPS, 7 requests then exit:
 
 ```sh
-binaric run dist/bhttpd.bnr --root serve_https --allow-net any --allow-crypto \
+binaric run dist/bhttpd.bnr --root serve_https --allow-net any --allow-crypto --allow-sched \
   --tls-cert /tmp/bhttpd-test/cert.pem --tls-key /tmp/bhttpd-test/key.pem \
   --fs-root /tmp/bhttpd-test/www 127.0.0.1 8443 7
 ```
 
 The last argument is the request budget. `0` serves forever (see the fuel
-note below).
+note below). `--allow-sched` lets the server run one task per connection:
+each connection gets its own task, so a client that connects and stalls does
+not block the others. Sockets have a 5 s read/idle timeout and a 10 s write timeout.
+A connection stays open for keep-alive requests (HTTP/1.1, up to 100 per connection,
+one request per read, no pipelining). A second or later request on a connection
+reuses the accept-time Date and log timestamp, so they can lag by up to the idle
+timeout. `docs/PROPOSAL_conn_timeouts.md` is the runtime proposal this uses.
 
 ```sh
 curl --cacert /tmp/bhttpd-test/cert.pem "https://localhost:8443/hello%20world.txt"
@@ -124,14 +130,44 @@ curl --cacert /tmp/bhttpd-test/cert.pem "https://localhost:8443/hello%20world.tx
 
 ## Verified
 
-- `binaric project test`: 19/19 pass (13 unit checks, 6 `test/` wrappers).
+- `binaric project test`: 24/24 pass (15 unit checks, 9 `test/` wrappers).
 - Plain HTTP: GET and HEAD on `index.html`, `hello world.txt` (`%20`), and
   `large.bin` (131072 bytes, byte-identical), plus 404, 405, and the raw `..`
   traversal 400.
 - HTTPS (self-signed and CA-signed certs): the same requests through curl and
   openssl, with bodies byte-identical.
 
+## Caching and validators
+
+A regular file of at most 1 MiB gets a strong `ETag`: the quoted SHA-256 of its
+content (`file_etag`, `sha256_hex`). It is sent with `Cache-Control: no-cache`, so
+browsers store the file and revalidate it on every use. A request whose
+`If-None-Match` equals the ETag gets `304 Not Modified` with no body. That saves
+egress, not server work: the file is still read and hashed on each request.
+Error responses are `Cache-Control: no-store`.
+
+Every 200 and 304 also carries `Last-Modified` (from `fs_stat/2`, in epoch milliseconds)
+and `Date` (from `clock_now_ms`). A request whose `If-Modified-Since` equals
+`Last-Modified` gets `304` when it sends no `If-None-Match`. Equality is checked as text,
+not as a date comparison, so an older `If-Modified-Since` is answered in full.
+
+## Compression
+
+When the client sends `Accept-Encoding: gzip` and the type is text, JavaScript, JSON or
+SVG, a file of at most 1 MiB is sent as `gzip_compress` level 6 with
+`Content-Encoding: gzip`. A gzip response has its own ETag, with `-gzip` before the closing
+quote, and `Vary: Accept-Encoding` is sent on every 200 and 304.
+
+## Logs
+
+Each request logs `<UTC time> <ip:port> METHOD TARGET STATUS`, for example
+`2026-12-18T10:51:04Z 127.0.0.1:34386 GET / 200`. The address comes from `conn_peer_addr`.
+
 ## Known limitations
+
+- Files over 1 MiB are streamed without an `ETag` or gzip, since hashing or compressing
+  them would mean reading the whole file into memory.
+- `If-None-Match` is recognised only as `If-None-Match:` or `if-none-match:`.
 
 - Forever mode (`max_reqs = 0`) needs `--fuel unlimited` on the run command.
   Without it the server stops with `VM execution ran out of fuel` after about
@@ -151,3 +187,40 @@ Earlier binaric builds replaced the whole name table on each package install,
 which dropped the other namespace. The current compiler keeps both: after
 `binaric pkg sync --manifest binaric.json`, the store lists 22 `http/*` and 51
 `prims/*` names with no manual merge.
+
+<!-- bench:begin -->
+## Benchmarks
+
+Same machine (16 cores, loopback), same 2612-byte landing page, [oha](https://github.com/hatoo/oha) 1.17.0,
+10 s per point after a 2 s warm-up. nginx 1.24 (default config, access log on, gzip on);
+bhttpd native is `dist/bhttpd-serve_http`; the bundle is `dist/bhttpd.bnr` run by the Binaric runtime.
+oha runs on the same machine, so it shares the CPU with the server under test.
+Every request returned 200 with no transport errors in these runs. Raw numbers: `bench/results/results.csv`.
+Regenerate with `just bench`.
+
+![throughput](bench/results/throughput.svg)
+
+![p99 latency](bench/results/latency.svg)
+
+| server | connections | req/s (identity) | p50 ms | p99 ms | req/s (gzip) |
+|---|---:|---:|---:|---:|---:|
+| nginx | 1 | 14,343 | 0.06 | 0.12 | 11,781 |
+| nginx | 10 | 104,340 | 0.09 | 0.18 | 73,999 |
+| nginx | 50 | 157,781 | 0.26 | 1.09 | 105,016 |
+| nginx | 200 | 178,468 | 0.66 | 5.52 | 112,670 |
+| bhttpd native (ELF) | 1 | 4,238 | 0.22 | 0.49 | 4,047 |
+| bhttpd native (ELF) | 10 | 25,375 | 0.35 | 0.98 | 26,236 |
+| bhttpd native (ELF) | 50 | 30,821 | 1.41 | 6.13 | 29,756 |
+| bhttpd native (ELF) | 200 | 23,315 | 3.94 | 46.66 | 24,342 |
+| bhttpd bundle (Binaric runtime) | 1 | 142 | 6.17 | 13.79 | 159 |
+| bhttpd bundle (Binaric runtime) | 10 | 1,116 | 9.90 | 11.76 | 1,033 |
+| bhttpd bundle (Binaric runtime) | 50 | 1,302 | 39.17 | 86.73 | 1,074 |
+| bhttpd bundle (Binaric runtime) | 200 | 1,239 | 141.07 | 537.09 | 744 |
+
+Reading the numbers:
+- nginx is far ahead: about 158k req/s at 50 connections (identity), with `sendfile` in C workers.
+- The native bhttpd build reaches about 31k req/s at 50 connections, about a fifth of nginx, and stops improving past 50 connections on this machine.
+- The bundle, run by the Binaric runtime (its bytecode VM by default), does about 150 req/s at one connection (6 ms per request) and about 1,100 to 1,300 req/s at 10 to 50 connections.
+- bhttpd reads the file and computes its SHA-256 ETag on every request. That is why native gzip and identity are close (about 30k each), while nginx gains much more from identity.
+- The bundle's p99 at 200 connections is 2.4 s with gzip. Latency grows with concurrency. I haven't measured the cause yet.
+<!-- bench:end -->

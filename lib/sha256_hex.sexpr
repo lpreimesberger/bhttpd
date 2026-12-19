@@ -1,0 +1,30 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; sha256_hex(data) -> str: the SHA-256 digest of data as 64 lowercase hex digits.
+;   Each of the 32 digest bytes is turned into two hex digits by a theta loop, using
+;   bytes_slice on a 16-byte digit table.
+
+(program [crypto] ((%data bytes)) -> (str)
+  (%digest (bedrock sha256 %data))
+  (%hex (const bytes #x"30313233343536373839616263646566"))
+  (%n (const i64 32))
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%four (const i64 4))
+  (%fifteen (const i64 15))
+  (%empty (const bytes #x""))
+  ((%fi %facc)
+    (theta ((%l_i i64 %zero) (%l_acc bytes %empty))
+      ((%okb %byte) (prim bytes_at %digest %l_i))
+      (%hi (prim shr_u %byte %four))
+      (%lo (prim bitand %byte %fifteen))
+      ((%okh %ch_hi) (prim bytes_slice %hex %hi %one))
+      ((%okl %ch_lo) (prim bytes_slice %hex %lo %one))
+      (%acc1 (prim bytes_concat %l_acc %ch_hi))
+      (%acc2 (prim bytes_concat %acc1 %ch_lo))
+      (%next (prim add %l_i %one))
+      (%cont (prim lt %next %n))
+      (results %cont %next %acc2)))
+  ((%sok %s) (prim str_from_bytes %facc))
+  (results %s))

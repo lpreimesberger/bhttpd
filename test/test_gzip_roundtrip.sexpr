@@ -1,0 +1,20 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: gzip_decompress(gzip_compress(x)) returns x, and compressible_mime knows text from images.
+(program [] () -> (bool)
+  (%data (const bytes #x"68656c6c6f2068656c6c6f2068656c6c6f"))
+  (%lvl (const i64 6))
+  (%cap (const i64 1024))
+  ((%okc %gz %ec) (bedrock gzip_compress %data %lvl))
+  ((%okd %back %ed) (bedrock gzip_decompress %gz %cap))
+  (%same (prim bytes_eq %back %data))
+  (%rt (prim and %okc %okd))
+  (%rt_ok (prim and %rt %same))
+  (%mime_t (const str "text/html; charset=utf-8"))
+  (%mime_i (const str "image/png"))
+  (%ct (call @compressible_mime %mime_t))
+  (%ci (call @compressible_mime %mime_i))
+  (%not_ci (prim not %ci))
+  (%ok (prim and %rt_ok %ct))
+  (%ok2 (prim and %ok %not_ci))
+  (results %ok2))

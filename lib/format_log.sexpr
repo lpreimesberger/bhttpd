@@ -1,15 +1,21 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; format_log(method, target, code) -> str: one access-log line, "METHOD TARGET CODE\n".
+; format_log(now, peer, method, target, code) -> str: "<iso time> <peer> <method> <target> <code>\n",
+;   e.g. "2026-12-18T10:40:48Z 127.0.0.1:5555 GET /index.html 200\n". now is Unix epoch ms.
 
-(program [] ((%method str) (%target str) (%code i64)) -> (str)
+(program [] ((%now i64) (%peer str) (%method str) (%target str) (%code i64)) -> (str)
   (%sp (const str " "))
   (%nl (const str "\n"))
+  (%t (call @iso_time %now))
   (%cs (prim i64_to_str %code))
-  (%s1 (prim str_concat %method %sp))
-  (%s2 (prim str_concat %s1 %target))
+  (%s1 (prim str_concat %t %sp))
+  (%s2 (prim str_concat %s1 %peer))
   (%s3 (prim str_concat %s2 %sp))
-  (%s4 (prim str_concat %s3 %cs))
-  (%s5 (prim str_concat %s4 %nl))
-  (results %s5))
+  (%s4 (prim str_concat %s3 %method))
+  (%s5 (prim str_concat %s4 %sp))
+  (%s6 (prim str_concat %s5 %target))
+  (%s7 (prim str_concat %s6 %sp))
+  (%s8 (prim str_concat %s7 %cs))
+  (%s9 (prim str_concat %s8 %nl))
+  (results %s9))

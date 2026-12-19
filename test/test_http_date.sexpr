@@ -1,0 +1,18 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: http_date and iso_time on the RFC 9110 example and the epoch.
+(program [] () -> (bool)
+  (%ms_rfc (const i64 784111777000))
+  (%want_rfc (const str "Sun, 06 Nov 1994 08:49:37 GMT"))
+  (%ms_zero (const i64 0))
+  (%want_zero (const str "Thu, 01 Jan 1970 00:00:00 GMT"))
+  (%iso_zero (const str "1970-01-01T00:00:00Z"))
+  (%d1 (call @http_date %ms_rfc))
+  (%d2 (call @http_date %ms_zero))
+  (%i2 (call @iso_time %ms_zero))
+  (%ok1 (prim str_eq %d1 %want_rfc))
+  (%ok2 (prim str_eq %d2 %want_zero))
+  (%ok3 (prim str_eq %i2 %iso_zero))
+  (%ok12 (prim and %ok1 %ok2))
+  (%ok (prim and %ok12 %ok3))
+  (results %ok))

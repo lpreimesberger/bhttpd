@@ -1,0 +1,21 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; log_writer(out, rx) -> (): the one task that owns stdout. It receives log lines
+;   (bytes) from every connection task over the channel and writes each with stream_write,
+;   so lines from concurrent connections never interleave mid-line. It runs until every
+;   sender is closed (chan_recv reports no message), then closes rx and stdout.
+
+(program [io sched] ((%out (cap stdout)) (%rx (cap rx))) -> ()
+  ((%o_f %r_f) (theta ((%l_out (cap stdout) %out) (%l_rx (cap rx) %rx))
+    ((%r1 %ok %data %err) (bedrock chan_recv %l_rx))
+    (%o2 (if %ok
+      (then
+        ((%o3 %w %we) (bedrock stream_write %l_out %data))
+        (results %o3))
+      (else
+        (results %l_out))))
+    (results %ok %o2 %r1)))
+  ((%rc %rce) (bedrock rx_close/2 %r_f))
+  ((%sc %sce) (bedrock stream_close/2 %o_f))
+  (results))

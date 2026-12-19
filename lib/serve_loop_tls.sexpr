@@ -1,0 +1,79 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; serve_loop_tls(sch, fs, net, clk, tx, host, port, max_reqs) -> (cap sched, cap fs_root, cap net, cap clock, cap tx, bool ok, i64 err)
+;   Binds host:port, announces it on the log channel, then accepts connections. Each accepted
+;   connection goes to its own worker_tls task, with its own fs root (fs_subdir ".") and its own
+;   log sender (tx_dup). If a step fails or the host refuses the spawn, the connection is closed
+;   here. Stops after max_reqs accepts when max_reqs > 0, or serves forever when max_reqs == 0.
+;   Closes the listener on the way out and returns the log sender: the caller closes it
+;   (log_writer ends once every sender is closed).
+;   The dispatch is inline, not a separate call: a cap handed to a task must not cross a call
+;   boundary that does not return it.
+
+(program [io fs net crypto clock sched] ((%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%tx (cap tx)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) (cap tx) bool i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%t (const bool true))
+  (%f (const bool false))
+  (%dot (const bytes #x"2e"))
+  (%lp_s (call @listen_line %port))
+  (%lp_b (prim str_as_bytes %lp_s))
+  ((%tx1 %lw %lwe) (bedrock chan_send %tx %lp_b))
+  ((%net1 %lres) (bedrock net_listen %net %host %port))
+  ((%sch_o %fs_o %net_o %clk_o %tx_o %ok_o %err_o)
+    (match %lres
+      (arm 0 (%lst0 %bport)
+        ((%sch_t %fs_t %net_t %lst_t %tx_t %cnt_t %ok_t %clk_t)
+          (theta ((%l_sch (cap sched) %sch) (%l_fs (cap fs_root) %fs) (%l_net (cap net) %net1) (%l_lst (cap listener) %lst0) (%l_tx (cap tx) %tx1) (%l_cnt i64 %zero) (%l_ok bool %t) (%l_clk (cap clock) %clk))
+            ((%lst2 %ares) (bedrock net_accept %l_lst))
+            ((%sA %fA %tA %lstA %clkA %okA)
+              (match %ares
+                (arm 0 (%conn0)
+                  ((%k2 %now) (bedrock clock_now_ms %l_clk))
+                  ((%conn %pok %pip %pport %perr) (bedrock conn_peer_addr %conn0))
+                  (%peer (call @peer_str %pok %pip %pport))
+                  ((%fs1 %sres) (bedrock fs_subdir %l_fs %dot))
+                  ((%sD %fD %tD %okD)
+                    (match %sres
+                      (arm 0 (%sub)
+                        ((%tx2 %tres) (bedrock tx_dup %l_tx))
+                        ((%sE %tE %okE)
+                          (match %tres
+                            (arm 0 (%txd)
+                              ((%sF %spres) (spawn @worker_tls %l_sch %conn %sub %txd %now %peer))
+                              ((%sG %okG)
+                                (match %spres
+                                  (arm 0 ()
+                                    (results %sF %t))
+                                  (arm 1 (%rconn %rsub %rtxd %rnow %rpeer %rerr)
+                                    ((%rcc %rcce) (bedrock conn_close/2 %rconn))
+                                    ((%rfc %rfce) (bedrock fs_root_close/2 %rsub))
+                                    ((%rtc %rtce) (bedrock tx_close/2 %rtxd))
+                                    (results %sF %f))))
+                              (results %sG %tx2 %okG))
+                            (arm 1 (%terr)
+                              ((%tcc %tcce) (bedrock conn_close/2 %conn))
+                              ((%tfc %tfce) (bedrock fs_root_close/2 %sub))
+                              (results %l_sch %tx2 %f))))
+                          (results %sE %fs1 %tE %okE))
+                        (arm 1 (%fe)
+                          ((%fcc %fcce) (bedrock conn_close/2 %conn))
+                          (results %l_sch %fs1 %l_tx %f))
+                      ))
+                  (results %sD %fD %tD %lst2 %k2 %t))
+                (arm 1 (%aerr)
+                  (results %l_sch %l_fs %l_tx %lst2 %l_clk %f))))
+            (%inc (select %okA %one %zero))
+            (%cnt_next (prim add %l_cnt %inc))
+            (%unlimited (prim eq %max_reqs %zero))
+            (%below (prim lt %cnt_next %max_reqs))
+            (%more (prim or %unlimited %below))
+            (%cont (prim and %okA %more))
+            (results %cont %sA %fA %l_net %lstA %tA %cnt_next %okA %clkA)))
+        ((%lcl %lcerr) (bedrock listener_close/2 %lst_t))
+        (%ok_done (prim and %ok_t %lcl))
+        (results %sch_t %fs_t %net_t %clk_t %tx_t %ok_done %lcerr))
+      (arm 1 (%lerr)
+        (results %sch %fs %net1 %clk %tx1 %f %lerr))))
+  (results %sch_o %fs_o %net_o %clk_o %tx_o %ok_o %err_o))

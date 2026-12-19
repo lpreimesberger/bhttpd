@@ -1,0 +1,41 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; request_flags(head) -> (bool keep, bool has_body)
+;   keep      the connection may stay open after this response: the request line is
+;             HTTP/1.1, the head has no "Connection: close", and the request declares no
+;             body. Only the canonical and all-lowercase spellings are recognised.
+;   has_body  the request declares a body (a nonzero Content-Length or any
+;             Transfer-Encoding). The server never reads request bodies, so such a
+;             connection must close, or the body bytes would be read as the next request.
+
+(program [] ((%head str)) -> (bool bool)
+  (%crlf (const str "\r\n"))
+  (%http11 (const str " HTTP/1.1"))
+  (%cl_c (const str "\r\nConnection: close"))
+  (%cl_l (const str "\r\nconnection: close"))
+  (%clen_c (const str "\r\nContent-Length: "))
+  (%clen_l (const str "\r\ncontent-length: "))
+  (%te_c (const str "\r\nTransfer-Encoding: "))
+  (%te_l (const str "\r\ntransfer-encoding: "))
+  (%empty (const str ""))
+  (%zero (const str "0"))
+  ((%line %rest0 %f0) (call @prims/split_once %head %crlf))
+  (%is11 (call @prims/contains %line %http11))
+  (%close_c (call @prims/contains %head %cl_c))
+  (%close_l (call @prims/contains %head %cl_l))
+  (%close (prim or %close_c %close_l))
+  (%no_close (prim not %close))
+  (%keep0 (prim and %is11 %no_close))
+  (%clen (call @header_value %head %clen_c %clen_l))
+  (%clen_empty (prim str_eq %clen %empty))
+  (%clen_zero (prim str_eq %clen %zero))
+  (%clen_nz0 (prim or %clen_empty %clen_zero))
+  (%clen_body (prim not %clen_nz0))
+  (%te (call @header_value %head %te_c %te_l))
+  (%te_empty (prim str_eq %te %empty))
+  (%te_body (prim not %te_empty))
+  (%has_body (prim or %clen_body %te_body))
+  (%no_body (prim not %has_body))
+  (%keep (prim and %keep0 %no_body))
+  (results %keep %has_body))

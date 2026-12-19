@@ -1,48 +1,129 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; plain_send_file(conn, root, path, mcode) -> (cap conn, cap fs_root, i64 status)
+; plain_send_file(conn, root, path, mcode, inm, ims, ae, now, conn_h) -> (cap conn, cap fs_root, i64 status)
+;   conn_h is the Connection header line for 200 and 304 responses ("\r\nConnection: keep-alive" or
+;   "\r\nConnection: close"), chosen by the caller, which must keep the connection open only if it does so.
 ;   path   served relative path (from parse_request), e.g. "index.html"
 ;   mcode  1 = GET (headers + body), 2 = HEAD (headers only)
-;   fs_stat first (existence, size, kind), then headers with an exact Content-Length,
-;   then the body in 4096-byte chunks (none for HEAD). A missing path or a
-;   non-regular file answers 404.
+;   inm    If-None-Match value ("" when absent); ims If-Modified-Since value; ae Accept-Encoding value
+;   now    Unix epoch ms, for the Date header
+;   A regular file of at most 1 MiB is read whole. Its ETag is the quoted SHA-256 of the
+;   content, with "-gzip" added for a gzip variant. When the client accepts gzip and the
+;   type is compressible (compressible_mime), the body is gzip_compress level 6 with
+;   Content-Encoding: gzip. Matching If-None-Match, or (when no If-None-Match is sent)
+;   an If-Modified-Since equal to Last-Modified, answers 304 with no body. A larger file is
+;   streamed uncompressed with Last-Modified and no ETag, and gets the same If-Modified-Since
+;   check. A missing path or non-regular file answers 404. Every 200 and 304 carries
+;   Last-Modified, Date, Vary: Accept-Encoding and Cache-Control: no-cache.
 
-(program [io fs net] ((%c (cap conn)) (%root (cap fs_root)) (%path str) (%mcode i64)) -> ((cap conn) (cap fs_root) i64)
+(program [io fs net crypto] ((%c (cap conn)) (%root (cap fs_root)) (%path str) (%mcode i64) (%inm str) (%ims str) (%ae str) (%now i64) (%conn_h str)) -> ((cap conn) (cap fs_root) i64)
   (%zero (const i64 0))
   (%one (const i64 1))
   (%chunk_get (const i64 4096))
+  (%limit (const i64 1048576))
+  (%lvl (const i64 6))
   (%c200 (const i64 200))
+  (%c304 (const i64 304))
   (%c404 (const i64 404))
-  (%txt (const str "text/plain; charset=utf-8"))
+  (%q (const str "\""))
+  (%p_etag (const str "\r\nETag: "))
+  (%p_lm (const str "\r\nLast-Modified: "))
+  (%p_date (const str "\r\nDate: "))
+  (%p_vary (const str "\r\nVary: Accept-Encoding"))
+  (%p_cc (const str "\r\nCache-Control: no-cache"))
+  (%p_ce (const str "\r\nContent-Encoding: gzip"))
+  (%p_gzt (const str "-gzip"))
+  (%s_gzip (const str "gzip"))
+  (%empty_s (const str ""))
+  (%empty_b (const bytes #x""))
   (%mime (call @mime_for_path %path))
   (%pb (prim str_as_bytes %path))
-  ((%root1 %sok %size %kind %serr) (bedrock fs_stat %root %pb))
+  ((%root1 %sok %size %kind %mtime %serr) (bedrock fs_stat/2 %root %pb))
   (%is_file (prim eq %kind %one))
   (%found (prim and %sok %is_file))
+  (%too_big (prim lt %limit %size))
+  (%small (prim not %too_big))
+  (%mem_path (prim and %found %small))
+  (%stream_path (prim and %found %too_big))
   (%is_get (prim eq %mcode %one))
   (%chunk (select %is_get %chunk_get %zero))
-  (%nf_s (call @format_head %c404 %txt %zero))
-  (%nf_b (prim str_as_bytes %nf_s))
+  (%nf_b (call @not_found_response %mcode %now))
+  (%lm (call @http_date %mtime))
+  (%date (call @http_date %now))
+  (%inm_empty (prim str_eq %inm %empty_s))
+  (%ims_eq (prim str_eq %ims %lm))
+  (%ims_hit (prim and %inm_empty %ims_eq))
+  (%date_hdr (prim str_concat %p_date %date))
+  (%lm_hdr (prim str_concat %p_lm %lm))
+  (%base0 (prim str_concat %date_hdr %lm_hdr))
+  (%vary_cc (prim str_concat %p_vary %p_cc))
+  (%base_c (prim str_concat %base0 %conn_h))
+  (%extra_s (prim str_concat %base_c %vary_cc))
+  (%is_gz_accept (call @prims/contains %ae %s_gzip))
+  (%compress_ok (call @compressible_mime %mime))
+  (%gz_req (prim and %is_gz_accept %compress_ok))
   ((%c_r %root_r %st_r)
-    (if %found
+    (if %mem_path
       (then
-        ((%root2 %opened) (bedrock fs_open %root1 %pb %one))
-        ((%c_o %root_o %st_o)
-          (match %opened
-            (arm 0 (%f)
-              (%hs (call @format_head %c200 %mime %size))
-              (%hb (prim str_as_bytes %hs))
-              ((%c1 %hw %hwe) (bedrock conn_write %c %hb))
-              ((%f2 %c2 %g2) (call @plain_stream_file %f %c1 %chunk))
-              ((%cfok %cfe) (bedrock fs_close/2 %f2))
-              (results %c2 %root2 %c200))
-            (arm 1 (%oerr)
-              ((%c4 %w4 %we4) (bedrock conn_write %c %nf_b))
-              (results %c4 %root2 %c404)))
-        )
-        (results %c_o %root_o %st_o))
+        ((%root2 %eok %data %hex) (call @file_etag %root1 %pb %limit))
+        ((%gzok %gzb %gzerr) (bedrock gzip_compress %data %lvl))
+        (%use_gz (prim and %gz_req %gzok))
+        (%body_full (select %use_gz %gzb %data))
+        (%blen (prim bytes_len %body_full))
+        (%qh (prim str_concat %q %hex))
+        (%etag_plain0 (prim str_concat %qh %q))
+        (%etag_gz0 (prim str_concat %qh %p_gzt))
+        (%etag_gz (prim str_concat %etag_gz0 %q))
+        (%etag (select %use_gz %etag_gz %etag_plain0))
+        (%p_etag_v (prim str_concat %p_etag %etag))
+        (%ce_or (select %use_gz %p_ce %empty_s))
+        (%e1 (prim str_concat %base_c %p_etag_v))
+        (%e2 (prim str_concat %e1 %vary_cc))
+        (%extra (prim str_concat %e2 %ce_or))
+        (%same (prim str_eq %inm %etag))
+        (%not_mod (prim or %same %ims_hit))
+        (%h200s (call @format_head_x %c200 %mime %blen %extra))
+        (%h304s (call @format_head_x %c304 %mime %blen %extra))
+        (%h200b (prim str_as_bytes %h200s))
+        (%h304b (prim str_as_bytes %h304s))
+        (%body (select %is_get %body_full %empty_b))
+        (%resp200 (prim bytes_concat %h200b %body))
+        (%resp_ok (select %not_mod %h304b %resp200))
+        (%resp (select %eok %resp_ok %nf_b))
+        (%st_ok (select %not_mod %c304 %c200))
+        (%st (select %eok %st_ok %c404))
+        ((%c_m %w_m %we_m) (bedrock conn_write %c %resp))
+        (results %c_m %root2 %st))
       (else
-        ((%c5 %w5 %we5) (bedrock conn_write %c %nf_b))
-        (results %c5 %root1 %c404))))
+        ((%c_e %root_e %st_e)
+          (if %stream_path
+            (then
+              ((%c_s %root_s %st_s)
+                (if %ims_hit
+                  (then
+                    (%hs304 (call @format_head_x %c304 %mime %size %extra_s))
+                    (%hb304 (prim str_as_bytes %hs304))
+                    ((%cw %ww %wwe) (bedrock conn_write %c %hb304))
+                    (results %cw %root1 %c304))
+                  (else
+                    ((%root3 %opened) (bedrock fs_open %root1 %pb %one))
+                    ((%c_o %root_o %st_o)
+                      (match %opened
+                        (arm 0 (%f)
+                          (%hs (call @format_head_x %c200 %mime %size %extra_s))
+                          (%hb (prim str_as_bytes %hs))
+                          ((%c1 %hw %hwe) (bedrock conn_write %c %hb))
+                          ((%f2 %c2 %g2) (call @plain_stream_file %f %c1 %chunk))
+                          ((%cfok %cfe) (bedrock fs_close/2 %f2))
+                          (results %c2 %root3 %c200))
+                        (arm 1 (%oerr)
+                          ((%c4 %w4 %we4) (bedrock conn_write %c %nf_b))
+                          (results %c4 %root3 %c404))))
+                    (results %c_o %root_o %st_o))))
+              (results %c_s %root_s %st_s))
+            (else
+              ((%c5 %w5 %we5) (bedrock conn_write %c %nf_b))
+              (results %c5 %root1 %c404))))
+        (results %c_e %root_e %st_e))))
   (results %c_r %root_r %st_r))
