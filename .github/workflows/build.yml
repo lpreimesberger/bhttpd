@@ -3,6 +3,13 @@ name: build
 # Builds and tests every pull request to main. Only a push to main (or a manual run
 # of main) signs dist/bhttpd.bnr and publishes a numbered release. Secrets are not
 # used on pull requests, so a PR never signs or releases anything.
+#
+# In addition to the signed .bnr bundle and SBOM, this also compiles native ELF
+# binaries of the serve_http and serve_https roots on both x86_64 and aarch64 Linux.
+# `binaric compile` shells out to the system `clang` and, because bhttpd uses SHA-256,
+# gzip and TLS, it needs the `binaric-crypto-rt` static library. Since 0.1+14 that
+# library ships next to the binaric binary in the release tarball, so the compiler
+# finds it automatically via its next-to-exe search path (no Rust build needed).
 on:
   push:
     branches: [main]
@@ -21,20 +28,35 @@ concurrency:
 
 env:
   # Binaric compiler release to build with (tag in lpreimesberger/Binaric).
-  BINARIC_VERSION: "0.1+11"
+  BINARIC_VERSION: "0.1+14"
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      # One leg failing (e.g. ARM) must not cancel the other leg.
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+            asset: x86_64-linux
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+            asset: aarch64-linux
+
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
-    # Only a run on main signs and releases. Everything else only builds and tests.
     env:
+      # Only a run on main signs and releases. Everything else only builds and tests.
       RELEASE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      # The bundle is signed once, on the x86_64 leg (the release job republishes it).
+      SIGN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && matrix.target == 'x86_64-unknown-linux-gnu' }}
+
     steps:
       - uses: actions/checkout@v4
 
       - name: Require author signing key
-        if: env.RELEASE == 'true'
+        if: env.SIGN == 'true'
         env:
           AUT_KEY: ${{ secrets.AUT_KEY }}
         run: |
@@ -48,13 +70,23 @@ jobs:
         run: |
           set -euo pipefail
           tag="${BINARIC_VERSION//+/%2B}"
-          url="https://github.com/lpreimesberger/Binaric/releases/download/${tag}/binaric-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/lpreimesberger/Binaric/releases/download/${tag}/binaric-${{ matrix.target }}.tar.gz"
           mkdir -p "$HOME/.local/bin"
           curl -fsSL "$url" -o /tmp/binaric.tgz
           tar xzf /tmp/binaric.tgz -C "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/binaric"
+          # The crypto runtime ships next to the binary; `binaric compile` finds it
+          # via the next-to-exe search path.
+          test -f "$HOME/.local/bin/libbinaric_crypto_rt.a"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/binaric" --version
+
+      # `binaric compile` invokes `clang` directly (LLVM 18+ opaque-pointer IR).
+      - name: Install clang
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang
 
       - name: Import sources into the store
         run: |
@@ -72,18 +104,28 @@ jobs:
         run: binaric project build --all
 
       - name: Sign bundle with AUT_KEY
-        if: env.RELEASE == 'true'
+        if: env.SIGN == 'true'
         env:
           AUT_KEY: ${{ secrets.AUT_KEY }}
         run: binaric bundle sign dist/bhttpd.bnr --key env:AUT_KEY
 
       - name: Verify signature against committed author key
         # Fails if AUT_KEY does not match keys/author.bpub.json.
-        if: env.RELEASE == 'true'
+        if: env.SIGN == 'true'
         run: |
           set -euo pipefail
           binaric bundle verify dist/bhttpd.bnr \
             --trust keys/author.bpub.json --require-signed
+
+      # On a release leg this compiles from the just-signed bundle; on PRs from the
+      # unsigned bundle. Both roots pull in crypto (SHA-256 ETag, gzip, TLS), satisfied
+      # by the libbinaric_crypto_rt.a shipped next to the binaric binary.
+      - name: Compile native ELF binaries
+        run: |
+          set -euo pipefail
+          binaric compile dist/bhttpd.bnr --root serve_http -o dist/bhttpd-serve_http
+          binaric compile dist/bhttpd.bnr --root serve_https -o dist/bhttpd-serve_https
+          file dist/bhttpd-serve_http dist/bhttpd-serve_https
 
       - name: Generate SBOM
         run: binaric project sbom -o dist/bhttpd.cdx.json
@@ -91,15 +133,27 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: bhttpd
+          name: bhttpd-${{ matrix.target }}
           path: |
             dist/bhttpd.bnr
             dist/bhttpd.cdx.json
+            dist/bhttpd-serve_http
+            dist/bhttpd-serve_https
           if-no-files-found: error
           retention-days: 30
 
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
       - name: Pick next build number
-        if: env.RELEASE == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -113,17 +167,28 @@ jobs:
           echo "Next release: 0.1+$build"
 
       - name: Create release
-        if: env.RELEASE == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          x86="artifacts/bhttpd-x86_64-unknown-linux-gnu/dist"
+          arm="artifacts/bhttpd-aarch64-unknown-linux-gnu/dist"
           mkdir -p release
-          cp dist/bhttpd.bnr "release/bhttpd-${VERSION}.bnr"
-          cp dist/bhttpd.cdx.json "release/bhttpd-${VERSION}.cdx.json"
+          # Signed bundle + SBOM come from the x86_64 leg (identical on both legs).
+          cp "$x86/bhttpd.bnr" "release/bhttpd-${VERSION}.bnr"
+          cp "$x86/bhttpd.cdx.json" "release/bhttpd-${VERSION}.cdx.json"
+          # Native ELF binaries for both architectures.
+          cp "$x86/bhttpd-serve_http" "release/bhttpd-serve_http-${VERSION}-x86_64-linux"
+          cp "$x86/bhttpd-serve_https" "release/bhttpd-serve_https-${VERSION}-x86_64-linux"
+          cp "$arm/bhttpd-serve_http" "release/bhttpd-serve_http-${VERSION}-aarch64-linux"
+          cp "$arm/bhttpd-serve_https" "release/bhttpd-serve_https-${VERSION}-aarch64-linux"
           gh release create "$VERSION" \
             "release/bhttpd-${VERSION}.bnr" \
             "release/bhttpd-${VERSION}.cdx.json" \
+            "release/bhttpd-serve_http-${VERSION}-x86_64-linux" \
+            "release/bhttpd-serve_https-${VERSION}-x86_64-linux" \
+            "release/bhttpd-serve_http-${VERSION}-aarch64-linux" \
+            "release/bhttpd-serve_https-${VERSION}-aarch64-linux" \
             --target "$GITHUB_SHA" \
             --title "bhttpd ${VERSION}" \
-            --notes "Signed bundle built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}. Verified against keys/author.bpub.json."
+            --notes "Signed bundle and native ELF binaries built from ${GITHUB_SHA} by run ${GITHUB_RUN_ID}. Verified against keys/author.bpub.json."
