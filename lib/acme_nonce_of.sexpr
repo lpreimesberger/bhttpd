@@ -1,0 +1,5 @@
+; acme_nonce_of: extract Replay-Nonce from an HTTP header block
+(program [] ((%headers bytes)) -> (bool str)
+  (%name (const str "Replay-Nonce"))
+  ((%ok %v) (call @wire/http_header_get %headers %name))
+  (results %ok %v))

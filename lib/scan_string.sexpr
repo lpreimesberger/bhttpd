@@ -1,0 +1,208 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; scan_string: strict RFC 8259 string scan. b[pos] must be the opening quote.
+; Validates escapes (\" \\ \/ \b \f \n \r \t and \uXXXX), rejects unescaped
+; control bytes < 0x20, validates UTF-16 surrogate pairs (a high surrogate
+; D800-DBFF must be followed by \u and a low surrogate DC00-DFFF) and rejects
+; lone surrogates. Returns (ok, end) where end is one past the closing quote.
+; Pure helper: (bytes, i64, i64) -> (bool, i64).
+(program [] ((%b bytes) (%pos i64) (%n i64)) -> (bool i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%two (const i64 2))
+  (%four (const i64 4))
+  (%six (const i64 6))
+  (%eight (const i64 8))
+  (%twelve (const i64 12))
+  (%k32 (const i64 32))
+  (%k34 (const i64 34))
+  (%k47 (const i64 47))
+  (%k92 (const i64 92))
+  (%k98 (const i64 98))
+  (%k102 (const i64 102))
+  (%k110 (const i64 110))
+  (%k114 (const i64 114))
+  (%k116 (const i64 116))
+  (%k117 (const i64 117))
+  (%d800 (const i64 55296))
+  (%dbff (const i64 56319))
+  (%dc00 (const i64 56320))
+  (%dfff (const i64 57343))
+  (%true (const bool true))
+  (%false (const bool false))
+  (%tbl (call @nibble_table))
+  (%start (prim add %pos %one))
+  ((%f_i %f_ok %f_done %f_b %f_n %f_tbl)
+    (theta ((%i i64 %start) (%ok bool %true) (%done bool %false) (%b bytes %b) (%n i64 %n) (%tbl bytes %tbl))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%two_t (const i64 2))
+      (%four_t (const i64 4))
+      (%six_t (const i64 6))
+      (%seven_t (const i64 7))
+      (%eight_t (const i64 8))
+      (%twelve_t (const i64 12))
+      (%k32_t (const i64 32))
+      (%k34_t (const i64 34))
+      (%k47_t (const i64 47))
+      (%k92_t (const i64 92))
+      (%k98_t (const i64 98))
+      (%k102_t (const i64 102))
+      (%k110_t (const i64 110))
+      (%k114_t (const i64 114))
+      (%k116_t (const i64 116))
+      (%k117_t (const i64 117))
+      (%d800_t (const i64 55296))
+      (%dbff_t (const i64 56319))
+      (%dc00_t (const i64 56320))
+      (%dfff_t (const i64 57343))
+      (%true_t (const bool true))
+      (%false_t (const bool false))
+      (%stopped (prim not %done))
+      (%okstill (prim and %stopped %ok))
+      ((%ni %nok %ndone)
+        (if %okstill
+          (then
+            (%inr (prim lt %i %n))
+            ((%ni2 %nok2 %ndone2)
+              (if %inr
+                (then
+                  ((%okc %c) (prim bytes_at %b %i))
+                  (%is_q (prim eq %c %k34_t))
+                  ((%ni3 %nok3 %ndone3)
+                    (if %is_q
+                      (then
+                        (%ip1 (prim add %i %one_t))
+                        (results %ip1 %ok %true_t))
+                      (else
+                        (%lt32 (prim lt %c %k32_t))
+                        ((%ni4 %nok4 %ndone4)
+                          (if %lt32
+                            (then
+                              (results %i %false_t %true_t))
+                            (else
+                              (%is_bs (prim eq %c %k92_t))
+                              ((%ni5 %nok5 %ndone5)
+                                (if %is_bs
+                                  (then
+                                    ; process escape starting with backslash
+                                    (%i1 (prim add %i %one_t))
+                                    (%inr1 (prim lt %i1 %n))
+                                    ((%ni6 %nok6 %ndone6)
+                                      (if %inr1
+                                        (then
+                                          ((%oke %e) (prim bytes_at %b %i1))
+                                          (%is_u (prim eq %e %k117_t))
+                                          ((%ni7 %nok7 %ndone7)
+                                            (if %is_u
+                                              (then
+                                                (%i2 (prim add %i %two_t))
+                                                ((%hok %unit) (call @hex4 %b %i2 %n))
+                                                ((%ni8 %nok8 %ndone8)
+                                                  (if %hok
+                                                    (then
+                                                      ; unit >= d800?
+                                                      (%lt_d800 (prim lt %unit %d800_t))
+                                                      (%ge_d800 (prim not %lt_d800))
+                                                      ; unit <= dbff?
+                                                      (%dbff_lt_unit (prim lt %dbff_t %unit))
+                                                      (%le_dbff (prim not %dbff_lt_unit))
+                                                      (%is_high (prim and %ge_d800 %le_dbff))
+                                                      ; unit >= dc00?
+                                                      (%lt_dc00 (prim lt %unit %dc00_t))
+                                                      (%ge_dc00 (prim not %lt_dc00))
+                                                      ; unit <= dfff?
+                                                      (%dfff_lt_unit (prim lt %dfff_t %unit))
+                                                      (%le_dfff (prim not %dfff_lt_unit))
+                                                      (%is_low (prim and %ge_dc00 %le_dfff))
+                                                      ((%ni9 %nok9 %ndone9)
+                                                        (if %is_high
+                                                          (then
+                                                            ; expect \u + low surrogate
+                                                            (%i6 (prim add %i %six_t))
+                                                            (%i7 (prim add %i %seven_t))
+                                                            (%i8 (prim add %i %eight_t))
+                                                            ((%ok6 %c6) (prim bytes_at %b %i6))
+                                                            ((%ok7 %c7) (prim bytes_at %b %i7))
+                                                            ((%h2ok %unit2) (call @hex4 %b %i8 %n))
+                                                            (%c6_bs (prim eq %c6 %k92_t))
+                                                            (%c7_u (prim eq %c7 %k117_t))
+                                                            ; unit2 low surrogate
+                                                            (%lt_dc00b (prim lt %unit2 %dc00_t))
+                                                            (%ge_dc00b (prim not %lt_dc00b))
+                                                            (%dfff_lt_u2 (prim lt %dfff_t %unit2))
+                                                            (%le_dfffb (prim not %dfff_lt_u2))
+                                                            (%is_low2 (prim and %ge_dc00b %le_dfffb))
+                                                            (%ok67 (prim and %ok6 %ok7))
+                                                            (%bsu (prim and %c6_bs %c7_u))
+                                                            (%p1 (prim and %ok67 %bsu))
+                                                            (%p2 (prim and %p1 %h2ok))
+                                                            (%pair_ok (prim and %p2 %is_low2))
+                                                            ((%ni10 %nok10 %ndone10)
+                                                              (if %pair_ok
+                                                                (then
+                                                                  (%ip12 (prim add %i %twelve_t))
+                                                                  (results %ip12 %ok %false_t))
+                                                                (else
+                                                                  (results %i %false_t %true_t))))
+                                                            (results %ni10 %nok10 %ndone10))
+                                                          (else
+                                                            ((%ni10 %nok10 %ndone10)
+                                                              (if %is_low
+                                                                (then
+                                                                  (results %i %false_t %true_t))
+                                                                (else
+                                                                  (%ip6 (prim add %i %six_t))
+                                                                  (results %ip6 %ok %false_t))))
+                                                            (results %ni10 %nok10 %ndone10))))
+                                                      (results %ni9 %nok9 %ndone9))
+                                                    (else
+                                                      (results %i %false_t %true_t))))
+                                                (results %ni8 %nok8 %ndone8))
+                                              (else
+                                                ; single-char escape
+                                                (%eq_q (prim eq %e %k34_t))
+                                                (%eq_bs (prim eq %e %k92_t))
+                                                (%eq_sl (prim eq %e %k47_t))
+                                                (%eq_b (prim eq %e %k98_t))
+                                                (%eq_f (prim eq %e %k102_t))
+                                                (%eq_n (prim eq %e %k110_t))
+                                                (%eq_r (prim eq %e %k114_t))
+                                                (%eq_t (prim eq %e %k116_t))
+                                                (%a1 (prim or %eq_q %eq_bs))
+                                                (%a2 (prim or %eq_sl %eq_b))
+                                                (%a3 (prim or %eq_f %eq_n))
+                                                (%a4 (prim or %eq_r %eq_t))
+                                                (%b1 (prim or %a1 %a2))
+                                                (%b2 (prim or %a3 %a4))
+                                                (%valid_esc (prim or %b1 %b2))
+                                                ((%ni11 %nok11 %ndone11)
+                                                  (if %valid_esc
+                                                    (then
+                                                      (%ip2 (prim add %i %two_t))
+                                                      (results %ip2 %ok %false_t))
+                                                    (else
+                                                      (results %i %false_t %true_t))))
+                                                (results %ni11 %nok11 %ndone11))))
+                                          (results %ni7 %nok7 %ndone7))
+                                        (else
+                                          ; trailing backslash at end of input
+                                          (results %i %false_t %true_t))))
+                                    (results %ni6 %nok6 %ndone6))
+                                  (else
+                                    ; ordinary character
+                                    (%ip1b (prim add %i %one_t))
+                                    (results %ip1b %ok %false_t))))
+                              (results %ni5 %nok5 %ndone5))))
+                        (results %ni4 %nok4 %ndone4))))
+                  (results %ni3 %nok3 %ndone3))
+                (else
+                  ; ran off the end without a closing quote
+                  (results %i %false_t %true_t))))
+            (results %ni2 %nok2 %ndone2))
+          (else
+            (results %i %ok %done))))
+      (%nd (prim not %ndone))
+      (%cont (prim and %nd %nok))
+      (results %cont %ni %nok %ndone %b %n %tbl)))
+  (results %f_ok %f_i))

@@ -1,0 +1,22 @@
+; acme_http_req: one bounded HTTP/1.1 request (TLS 1.3) to a fixed ACME host:port.
+; base is the URL prefix to strip (e.g. "https://localhost:14000"); host_hdr is the Host header.
+(program [net crypto] ((%net (cap net)) (%method str) (%url str) (%base str) (%host_hdr str) (%host_conn str) (%port i64) (%extra str) (%body bytes)) -> ((cap net) bool i64 bytes bytes i64)
+  (%host_b (prim str_as_bytes %host_conn))
+  (%true (const bool true))
+  (%tmo (const i64 10000))
+  (%maxr (const i64 262144))
+  ((%pok %path) (call @acme_url_path %url %base))
+  ((%net_o %ok_o %st_o %h_o %b_o %e_o)
+    (if %pok
+      (then
+        (%req (call @wire/http_format_request %method %host_hdr %path %extra %body))
+        ((%net1 %ok %st %h %b %e) (call @client/http_request_raw %net %host_b %port %true %req %tmo %maxr))
+        (results %net1 %ok %st %h %b %e))
+      (else
+        ; a URL outside the base is refused, never sent somewhere else
+        (%no (const bool false))
+        (%st0 (const i64 0))
+        (%nil (const bytes #x""))
+        (%inval (const i64 22))
+        (results %net %no %st0 %nil %nil %inval))))
+  (results %net_o %ok_o %st_o %h_o %b_o %e_o))

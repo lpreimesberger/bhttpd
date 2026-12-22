@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: a 200 response holding a certificate is accepted. Parsing needs more fuel than
+; `project test` allows, so `just test` runs this one with --fuel unlimited.
+(program [] () -> (bool)
+  (%pem_s (const str "-----BEGIN CERTIFICATE-----\nMIIBxjCCAU2gAwIBAgIUB2hRoTQG1ItKD4dNhMGC0iHknKIwCgYIKoZIzj0EAwIw\nETEPMA0GA1UEAwwGYS50ZXN0MB4XDTI2MTIyMjE4Mjk1NVoXDTI3MDEyMTE4Mjk1\nNVowETEPMA0GA1UEAwwGYS50ZXN0MHYwEAYHKoZIzj0CAQYFK4EEACIDYgAE0xnB\nj1eUW0rGwUgmOyHZt1IVbHumOZzwtfU2xHZ9Xamzod9PLl6QXQcA68vkCpUzgwzY\nY3jrFf1VdeOtmKB9s0QO4tbHXNNmzL1kRfKbIR1YZvbrEsnUs0WHfJBSULsto2Yw\nZDAdBgNVHQ4EFgQUy57vn4WBAfnjh7EF0Vv/loJO5EcwHwYDVR0jBBgwFoAUy57v\nn4WBAfnjh7EF0Vv/loJO5EcwDwYDVR0TAQH/BAUwAwEB/zARBgNVHREECjAIggZh\nLnRlc3QwCgYIKoZIzj0EAwIDZwAwZAIwEC10cFaDyYFxdWHO0VKCVdmO3wZ2N/zr\n6OpUMzh5yqytS7qC4nJMzUJGMnWTD7DGAjAJ4IAacoYEAWhyiFuqayX3PcKqD8AG\nop903QNomyQxlAJhu2GvkfBxU829/L2t5v8=\n-----END CERTIFICATE-----\n"))
+  (%pem (prim str_as_bytes %pem_s))
+  (%good (call @acme_chain_ok 200 %pem))
+  (results %good))

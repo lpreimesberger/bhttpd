@@ -1,0 +1,36 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_get: first-match lookup of a decoded UTF-8 key at the top level of a
+; JSON object. Returns (true, raw_json_value) on the first match (handling
+; escaped keys like "a\"b" and \uXXXX), else (false, ""). Rejects malformed
+; JSON. Pure: str str -> (bool, str).
+(program [] ((%obj str) (%key str)) -> (bool str)
+  (%zero (const i64 0))
+  (%six (const i64 6))
+  (%empty (const str ""))
+  (%false (const bool false))
+  (%b (prim str_as_bytes %obj))
+  (%n (prim bytes_len %b))
+  (%kb (prim str_as_bytes %key))
+  (%klen (prim bytes_len %kb))
+  ((%ok %typ) (call @validate %b %n))
+  (%typ_obj (prim eq %typ %six))
+  (%is_obj (prim and %ok %typ_obj))
+  ((%r_ok %r_str)
+    (if %is_obj
+      (then
+        ((%found %vs %ve) (call @object_get %b %n %kb %klen))
+        ((%r_ok2 %r_str2)
+          (if %found
+            (then
+              (%vlen (prim sub %ve %vs))
+              ((%sok %raw) (prim bytes_slice %b %vs %vlen))
+              ((%sok2 %sstr) (prim str_from_bytes %raw))
+              (%res (if %sok2 (then (results %sstr)) (else (results %empty))))
+              (results %sok2 %res))
+            (else
+              (results %false %empty))))
+        (results %r_ok2 %r_str2))
+      (else
+        (results %false %empty))))
+  (results %r_ok %r_str))

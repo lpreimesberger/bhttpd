@@ -1,0 +1,26 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; nibble_table: 256-entry reverse hex-nibble table. Entry c = 0..15 when c is
+; an ASCII hex digit (either case), else 255. Pure helper: () -> bytes.
+(program [] () -> (bytes)
+  (%init (const i64 255))
+  (%sz (const i64 256))
+  (%lower_s (const str "0123456789abcdef"))
+  (%upper_s (const str "0123456789ABCDEF"))
+  (%lb (prim str_as_bytes %lower_s))
+  (%ub (prim str_as_bytes %upper_s))
+  (%zero (const i64 0))
+  (%sixteen (const i64 16))
+  ((%okb %buf0) (prim buf_new %sz %init))
+  ((%fi %fb %flb %fub %fsix %fsz)
+    (theta ((%i i64 %zero) (%buf buf %buf0) (%lb bytes %lb) (%ub bytes %ub) (%six i64 %sixteen) (%szb i64 %sz))
+      (%one (const i64 1))
+      ((%okl %cl) (prim bytes_at %lb %i))
+      ((%oku %cu) (prim bytes_at %ub %i))
+      ((%b1 %x1) (prim buf_set %buf %cl %i))
+      ((%b2 %x2) (prim buf_set %b1 %cu %i))
+      (%ni (prim add %i %one))
+      (%cont (prim lt %ni %six))
+      (results %cont %ni %b2 %lb %ub %six %szb)))
+  (%tbl (prim buf_freeze %fb))
+  (results %tbl))

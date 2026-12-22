@@ -1,0 +1,69 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; array_get_span: 0-based element lookup in a validated JSON array. Returns
+; (found, vstart, vend) where [vstart, vend) is the raw element span, or
+; (false, 0, 0) when idx is negative or out of range. Pure helper:
+; (bytes, i64, i64) -> (bool, i64, i64).
+(program [] ((%b bytes) (%n i64) (%idx i64)) -> (bool i64 i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%k44 (const i64 44))
+  (%k93 (const i64 93))
+  (%false (const bool false))
+  (%idx_neg (prim lt %idx %zero))
+  (%start (call @skip_ws %b %one %n))
+  ((%f_i %f_count %f_found %f_vs %f_ve %f_b %f_n %f_idx)
+    (theta ((%i i64 %start) (%count i64 %zero) (%found bool %false) (%vs i64 %zero) (%ve i64 %zero)
+            (%b bytes %b) (%n i64 %n) (%idx i64 %idx))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%k44_t (const i64 44))
+      (%k93_t (const i64 93))
+      (%false_t (const bool false))
+      (%true_t (const bool true))
+      ((%okc %c) (prim bytes_at %b %i))
+      (%is_rb (prim eq %c %k93_t))
+      (%more (prim lt %i %n))
+      (%nf (prim not %found))
+      (%go (prim and %more %nf))
+      ((%ni %ncount %nfound %nvs %nve)
+        (if %go
+          (then
+            ((%ni2 %nc2 %nf2 %nv2 %nw2)
+              (if %is_rb
+                (then
+                  ; empty or past the end
+                  (results %n %count %false_t %zero_t %zero_t))
+                (else
+                  ; i at an element
+                  (%is_target (prim eq %count %idx))
+                  ((%ni3 %nc3 %nf3 %nv3 %nw3)
+                    (if %is_target
+                      (then
+                        ((%vok %vend) (call @skip_value %b %i %n))
+                        (results %n %count %true_t %i %vend))
+                      (else
+                        ((%vok %vend) (call @skip_value %b %i %n))
+                        (%cp1 (prim add %count %one_t))
+                        (%after (call @skip_ws %b %vend %n))
+                        ((%okca %ca) (prim bytes_at %b %after))
+                        (%is_c (prim eq %ca %k44_t))
+                        ((%ni4 %nc4 %nf4 %nv4 %nw4)
+                          (if %is_c
+                            (then
+                              (%ap1 (prim add %after %one_t))
+                              (%nxt (call @skip_ws %b %ap1 %n))
+                              (results %nxt %cp1 %false_t %zero_t %zero_t))
+                            (else
+                              (results %n %cp1 %false_t %zero_t %zero_t))))
+                        (results %ni4 %nc4 %nf4 %nv4 %nw4))))
+                  (results %ni3 %nc3 %nf3 %nv3 %nw3))))
+            (results %ni2 %nc2 %nf2 %nv2 %nw2))
+          (else
+            (results %i %count %found %vs %ve))))
+      (%cont (prim lt %ni %n))
+      (results %cont %ni %ncount %nfound %nvs %nve %b %n %idx)))
+  (%res_vs (if %idx_neg (then (results %zero)) (else (results %f_vs))))
+  (%res_ve (if %idx_neg (then (results %zero)) (else (results %f_ve))))
+  (%res_found (if %idx_neg (then (results %false)) (else (results %f_found))))
+  (results %res_found %res_vs %res_ve))

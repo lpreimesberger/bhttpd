@@ -1,0 +1,16 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_kv_str: build one JSON object member with a string value:
+; "<esc(key)>":"<esc(val)>". Pure: str str -> str.
+(program [] ((%k str) (%v str)) -> (str)
+  (%quote (const str "\""))
+  (%colon (const str ":"))
+  (%ek (call @json_escape %k))
+  (%ev (call @json_escape %v))
+  (%q1 (prim str_concat %quote %ek))
+  (%q2 (prim str_concat %q1 %quote))
+  (%c1 (prim str_concat %q2 %colon))
+  (%q3 (prim str_concat %c1 %quote))
+  (%q4 (prim str_concat %q3 %ev))
+  (%out (prim str_concat %q4 %quote))
+  (results %out))

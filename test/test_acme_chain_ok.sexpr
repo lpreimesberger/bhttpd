@@ -1,0 +1,16 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: error statuses, error bodies and empty bodies are never installed.
+(program [] () -> (bool)
+  (%pem (prim str_as_bytes "-----BEGIN CERTIFICATE-----"))
+  (%err (prim str_as_bytes "{\"type\":\"urn:ietf:params:acme:error:badNonce\"}"))
+  (%empty (const bytes #x""))
+  (%r1 (call @acme_chain_ok 403 %pem))
+  (%r2 (call @acme_chain_ok 200 %err))
+  (%r3 (call @acme_chain_ok 200 %empty))
+  (%c1 (prim not %r1))
+  (%c2 (prim not %r2))
+  (%c3 (prim not %r3))
+  (%all0 (prim and %c1 %c2))
+  (%all1 (prim and %all0 %c3))
+  (results %all1))

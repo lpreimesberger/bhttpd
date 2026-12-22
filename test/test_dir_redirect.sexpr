@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: a directory without a trailing slash redirects to the slashed URL.
+(program [] () -> (bool)
+  (%head (call @dir_redirect_head "/blog" 0 "\r\nConnection: close"))
+  (%a (call @prims/has_prefix %head "HTTP/1.1 301 Moved Permanently\r\n"))
+  (%b (call @prims/contains %head "\r\nLocation: /blog/\r\n"))
+  (%ok (prim and %a %b))
+  (results %ok))

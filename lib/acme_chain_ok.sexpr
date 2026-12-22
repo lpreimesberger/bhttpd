@@ -1,0 +1,16 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; acme_chain_ok: is this certificate response safe to install over the current chain?
+(program [] ((%status i64) (%body bytes)) -> (bool)
+  (%is_200 (prim eq %status 200))
+  (%ok
+    (if %is_200
+      (then
+        ((%pemok %der) (call @x509/x509_pem_first_cert %body))
+        ((%vok %nb %na) (call @x509/x509_cert_validity %der))
+        (%both (prim and %pemok %vok))
+        (results %both))
+      (else
+        (%no (const bool false))
+        (results %no))))
+  (results %ok))

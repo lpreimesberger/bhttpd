@@ -1,0 +1,55 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_array_len: (true, count) when the input is a valid JSON array, else
+; (false, 0). Pure: str -> (bool, i64).
+(program [] ((%arr str)) -> (bool i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%five (const i64 5))
+  (%k44 (const i64 44))
+  (%k93 (const i64 93))
+  (%false (const bool false))
+  (%b (prim str_as_bytes %arr))
+  (%n (prim bytes_len %b))
+  ((%ok %typ) (call @validate %b %n))
+  (%typ_arr (prim eq %typ %five))
+  (%is_arr (prim and %ok %typ_arr))
+  (%start (call @skip_ws %b %one %n))
+  ((%f_i %f_count %f_b %f_n)
+    (theta ((%i i64 %start) (%count i64 %zero) (%b bytes %b) (%n i64 %n))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%k44_t (const i64 44))
+      (%k93_t (const i64 93))
+      ((%okc %c) (prim bytes_at %b %i))
+      (%is_rb (prim eq %c %k93_t))
+      (%more (prim lt %i %n))
+      ((%ni %ncount)
+        (if %more
+          (then
+            ((%ni2 %nc2)
+              (if %is_rb
+                (then
+                  (results %n %count))
+                (else
+                  ((%vok %vend) (call @skip_value %b %i %n))
+                  (%cp1 (prim add %count %one_t))
+                  (%after (call @skip_ws %b %vend %n))
+                  ((%okca %ca) (prim bytes_at %b %after))
+                  (%is_c (prim eq %ca %k44_t))
+                  ((%ni3 %nc3)
+                    (if %is_c
+                      (then
+                        (%ap1 (prim add %after %one_t))
+                        (%nxt (call @skip_ws %b %ap1 %n))
+                        (results %nxt %cp1))
+                      (else
+                        (results %n %cp1))))
+                  (results %ni3 %nc3))))
+            (results %ni2 %nc2))
+          (else
+            (results %i %count))))
+      (%cont (prim lt %ni %n))
+      (results %cont %ni %ncount %b %n)))
+  (%res_count (if %is_arr (then (results %f_count)) (else (results %zero))))
+  (results %is_arr %res_count))

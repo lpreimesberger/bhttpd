@@ -1,0 +1,13 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_kv_raw: build one JSON object member with a pre-serialized raw value:
+; "<esc(key)>":<raw_json>. Pure: str str -> str.
+(program [] ((%k str) (%raw str)) -> (str)
+  (%quote (const str "\""))
+  (%colon (const str ":"))
+  (%ek (call @json_escape %k))
+  (%q1 (prim str_concat %quote %ek))
+  (%q2 (prim str_concat %q1 %quote))
+  (%c1 (prim str_concat %q2 %colon))
+  (%out (prim str_concat %c1 %raw))
+  (results %out))

@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: plain HTTP redirects to the HTTPS base, keeping the path and query.
+(program [] () -> (bool)
+  ((%go %resp) (call @http_redirect "GET /blog?x=1 HTTP/1.1\r\nHost: evil.test\r\n\r\n" 0 "blog" "https://example.org" 0 "\r\nConnection: close"))
+  (%a (call @prims/has_prefix %resp "HTTP/1.1 301 Moved Permanently\r\n"))
+  (%b (call @prims/contains %resp "\r\nLocation: https://example.org/blog?x=1\r\n"))
+  (%ok (prim and %go (prim and %a %b)))
+  (results %ok))

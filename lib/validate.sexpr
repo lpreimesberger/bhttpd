@@ -1,0 +1,232 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; validate: full RFC 8259 validator over a byte slice. Iterative single pass
+; with a 64-bit stack mask (bit d marks whether the container at depth d is an
+; array) so nesting is bounded at 64 levels. Returns (ok, type) where type is
+; 0=invalid 1=null 2=bool 3=number 4=string 5=array 6=object. Pure helper:
+; (bytes, i64) -> (bool, i64).
+(program [] ((%b bytes) (%n i64)) -> (bool i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%false (const bool false))
+  (%true (const bool true))
+  ((%f_pos %f_depth %f_mask %f_phase %f_allow %f_ok %f_done %f_root %f_b %f_n)
+    (theta ((%pos i64 %zero) (%depth i64 %zero) (%mask i64 %zero) (%phase i64 %zero)
+            (%allow bool %false) (%ok bool %true) (%done bool %false) (%root i64 %zero)
+            (%b bytes %b) (%n i64 %n))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%two_t (const i64 2))
+      (%three_t (const i64 3))
+      (%four_t (const i64 4))
+      (%five_t (const i64 5))
+      (%six_t (const i64 6))
+      (%k64 (const i64 64))
+      (%k34 (const i64 34))
+      (%k44 (const i64 44))
+      (%k58 (const i64 58))
+      (%k93 (const i64 93))
+      (%k125 (const i64 125))
+      (%false_t (const bool false))
+      (%true_t (const bool true))
+      (%stopped (prim not %done))
+      (%active (prim and %stopped %ok))
+      ((%npos %ndepth %nmask %nphase %nallow %nok %ndone %nroot)
+        (if %active
+          (then
+            (%p (call @skip_ws %b %pos %n))
+            ((%have %c) (prim bytes_at %b %p))
+            (%bit (prim shl %one_t %depth))
+            (%nb (prim bitnot %bit))
+            (%mask_clear (prim bitand %mask %nb))
+            (%mask_set (prim bitor %mask %bit))
+            (%d1 (prim sub %depth %one_t))
+            (%sh (prim shr_u %mask %d1))
+            (%low (prim bitand %sh %one_t))
+            (%parent_arr (prim eq %low %one_t))
+            (%depth_lt64 (prim lt %depth %k64))
+            (%depth_ok (prim and %depth_lt64 %true_t))
+            (%is_depth0 (prim eq %depth %zero_t))
+            ((%vok %vend %vtype) (call @value_at %b %p %n))
+            (%is_pv (prim eq %phase %zero_t))
+            (%is_pk (prim eq %phase %one_t))
+            (%is_pc (prim eq %phase %two_t))
+            (%is_pa (prim eq %phase %three_t))
+            ; char predicates
+            (%c_is_q (prim eq %c %k34))
+            (%c_is_c (prim eq %c %k44))
+            (%c_is_cl (prim eq %c %k58))
+            (%c_is_rb (prim eq %c %k93))
+            (%c_is_cb (prim eq %c %k125))
+            ((%r0 %r1 %r2 %r3 %r4 %r5 %r6 %r7)
+              (if %is_pv
+                (then
+                  ; P_VALUE
+                  (%empty_arr0 (prim and %allow %c_is_rb))
+                  (%empty_arr (prim and %empty_arr0 %have))
+                  ((%s0 %s1 %s2 %s3 %s4 %s5 %s6 %s7)
+                    (if %empty_arr
+                      (then
+                        (%nd (prim sub %depth %one_t))
+                        (%np (prim add %p %one_t))
+                        (results %np %nd %mask %three_t %false_t %ok %false_t %root))
+                      (else
+                        ((%s00 %s01 %s02 %s03 %s04 %s05 %s06 %s07)
+                          (if %have
+                            (then
+                              ((%s000 %s001 %s002 %s003 %s004 %s005 %s006 %s007)
+                                (if %vok
+                                  (then
+                                    (%vt_ob (prim eq %vtype %six_t))
+                                    (%vt_ar (prim eq %vtype %five_t))
+                                    (%newroot (if %is_depth0 (then (results %vtype)) (else (results %root))))
+                                    ((%s0000 %s0001 %s0002 %s0003 %s0004 %s0005 %s0006 %s0007)
+                                      (if %vt_ob
+                                        (then
+                                          ((%s00000 %s00001 %s00002 %s00003 %s00004 %s00005 %s00006 %s00007)
+                                            (if %depth_ok
+                                              (then
+                                                (%nd (prim add %depth %one_t))
+                                                (%p1 (prim add %p %one_t))
+                                                (results %p1 %nd %mask_clear %one_t %true_t %ok %false_t %newroot))
+                                              (else
+                                                (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                                          (results %s00000 %s00001 %s00002 %s00003 %s00004 %s00005 %s00006 %s00007))
+                                        (else
+                                          ((%s00000 %s00001 %s00002 %s00003 %s00004 %s00005 %s00006 %s00007)
+                                            (if %vt_ar
+                                              (then
+                                                ((%s000000 %s000001 %s000002 %s000003 %s000004 %s000005 %s000006 %s000007)
+                                                  (if %depth_ok
+                                                    (then
+                                                      (%nd (prim add %depth %one_t))
+                                                      (%p1 (prim add %p %one_t))
+                                                      (results %p1 %nd %mask_set %zero_t %true_t %ok %false_t %newroot))
+                                                    (else
+                                                      (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                                                (results %s000000 %s000001 %s000002 %s000003 %s000004 %s000005 %s000006 %s000007))
+                                              (else
+                                                ; scalar value
+                                                (results %vend %depth %mask %three_t %false_t %ok %false_t %newroot))))
+                                          (results %s00000 %s00001 %s00002 %s00003 %s00004 %s00005 %s00006 %s00007))))
+                                    (results %s0000 %s0001 %s0002 %s0003 %s0004 %s0005 %s0006 %s0007))
+                                  (else
+                                    (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                              (results %s000 %s001 %s002 %s003 %s004 %s005 %s006 %s007))
+                            (else
+                              (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                        (results %s00 %s01 %s02 %s03 %s04 %s05 %s06 %s07))))
+                  (results %s0 %s1 %s2 %s3 %s4 %s5 %s6 %s7))
+                (else
+                  ((%r0b %r1b %r2b %r3b %r4b %r5b %r6b %r7b)
+                    (if %is_pk
+                      (then
+                        ; P_KEY
+                        (%empty_obj0 (prim and %allow %c_is_cb))
+                        (%empty_obj (prim and %empty_obj0 %have))
+                        ((%k0 %k1 %k2 %k3 %k4 %k5 %k6 %k7)
+                          (if %empty_obj
+                            (then
+                              (%nd (prim sub %depth %one_t))
+                              (%np (prim add %p %one_t))
+                              (results %np %nd %mask %three_t %false_t %ok %false_t %root))
+                            (else
+                              ((%k00 %k01 %k02 %k03 %k04 %k05 %k06 %k07)
+                                (if %have
+                                  (then
+                                    ((%k000 %k001 %k002 %k003 %k004 %k005 %k006 %k007)
+                                      (if %c_is_q
+                                        (then
+                                          ((%sok %send) (call @scan_string %b %p %n))
+                                          ((%k0000 %k0001 %k0002 %k0003 %k0004 %k0005 %k0006 %k0007)
+                                            (if %sok
+                                              (then
+                                                (results %send %depth %mask %two_t %false_t %ok %false_t %root))
+                                              (else
+                                                (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                                          (results %k0000 %k0001 %k0002 %k0003 %k0004 %k0005 %k0006 %k0007))
+                                        (else
+                                          (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                                    (results %k000 %k001 %k002 %k003 %k004 %k005 %k006 %k007))
+                                  (else
+                                    (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                              (results %k00 %k01 %k02 %k03 %k04 %k05 %k06 %k07))))
+                        (results %k0 %k1 %k2 %k3 %k4 %k5 %k6 %k7))
+                      (else
+                        ((%r0c %r1c %r2c %r3c %r4c %r5c %r6c %r7c)
+                          (if %is_pc
+                            (then
+                              ; P_COLON
+                              (%colon_ok0 (prim and %have %c_is_cl))
+                              ((%c0 %c1 %c2 %c3 %c4 %c5 %c6 %c7)
+                                (if %colon_ok0
+                                  (then
+                                    (%np (prim add %p %one_t))
+                                    (results %np %depth %mask %zero_t %false_t %ok %false_t %root))
+                                  (else
+                                    (results %p %depth %mask %zero_t %false_t %false_t %true_t %root))))
+                              (results %c0 %c1 %c2 %c3 %c4 %c5 %c6 %c7))
+                            (else
+                              ; P_AFTER
+                              ((%a0 %a1 %a2 %a3 %a4 %a5 %a6 %a7)
+                                (if %is_depth0
+                                  (then
+                                    ; expect EOF
+                                    (%at_end (prim not %have))
+                                    ((%a00 %a01 %a02 %a03 %a04 %a05 %a06 %a07)
+                                      (if %at_end
+                                        (then
+                                          (results %p %depth %mask %three_t %false_t %ok %true_t %root))
+                                        (else
+                                          (results %p %depth %mask %three_t %false_t %false_t %true_t %root))))
+                                    (results %a00 %a01 %a02 %a03 %a04 %a05 %a06 %a07))
+                                  (else
+                                    ; inside a container
+                                    ((%a00 %a01 %a02 %a03 %a04 %a05 %a06 %a07)
+                                      (if %have
+                                        (then
+                                          ((%a000 %a001 %a002 %a003 %a004 %a005 %a006 %a007)
+                                            (if %c_is_c
+                                              (then
+                                                ; comma: next element/key
+                                                (%np (prim add %p %one_t))
+                                                (%nextphase (if %parent_arr (then (results %zero_t)) (else (results %one_t))))
+                                                (results %np %depth %mask %nextphase %false_t %ok %false_t %root))
+                                              (else
+                                                ; close brace/bracket?
+                                                (%close_ok0 (prim or %c_is_rb %c_is_cb))
+                                                ((%a0000 %a0001 %a0002 %a0003 %a0004 %a0005 %a0006 %a0007)
+                                                  (if %close_ok0
+                                                    (then
+                                                      ; expected close = ']' if parent array else '}'
+                                                      (%exp_rb (prim and %parent_arr %c_is_rb))
+                                                      (%exp_cb0 (prim not %parent_arr))
+                                                      (%exp_cb (prim and %exp_cb0 %c_is_cb))
+                                                      (%match (prim or %exp_rb %exp_cb))
+                                                      ((%a00000 %a00001 %a00002 %a00003 %a00004 %a00005 %a00006 %a00007)
+                                                        (if %match
+                                                          (then
+                                                            (%nd (prim sub %depth %one_t))
+                                                            (%np (prim add %p %one_t))
+                                                            (results %np %nd %mask %three_t %false_t %ok %false_t %root))
+                                                          (else
+                                                            (results %p %depth %mask %three_t %false_t %false_t %true_t %root))))
+                                                      (results %a00000 %a00001 %a00002 %a00003 %a00004 %a00005 %a00006 %a00007))
+                                                    (else
+                                                      (results %p %depth %mask %three_t %false_t %false_t %true_t %root))))
+                                                (results %a0000 %a0001 %a0002 %a0003 %a0004 %a0005 %a0006 %a0007))))
+                                          (results %a000 %a001 %a002 %a003 %a004 %a005 %a006 %a007))
+                                        (else
+                                          (results %p %depth %mask %three_t %false_t %false_t %true_t %root))))
+                                    (results %a00 %a01 %a02 %a03 %a04 %a05 %a06 %a07))))
+                              (results %a0 %a1 %a2 %a3 %a4 %a5 %a6 %a7))))
+                        (results %r0c %r1c %r2c %r3c %r4c %r5c %r6c %r7c))))
+                  (results %r0b %r1b %r2b %r3b %r4b %r5b %r6b %r7b))))
+            (results %r0 %r1 %r2 %r3 %r4 %r5 %r6 %r7))
+          (else
+            (results %pos %depth %mask %phase %allow %ok %done %root))))
+      (%nd (prim not %ndone))
+      (%cont (prim and %nd %nok))
+      (results %cont %npos %ndepth %nmask %nphase %nallow %nok %ndone %nroot %b %n)))
+  (%typ (if %f_ok (then (results %f_root)) (else (results %zero))))
+  (results %f_ok %typ))

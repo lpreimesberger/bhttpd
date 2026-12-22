@@ -1,0 +1,29 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; http_redirect(head, code, path, base, now, conn_h) -> (bool redirect, str response)
+;   The plain server's 301 to base + the raw request target (query included). head is the
+;   request head; code and path are parse_request's. base is "https://host", or "" to serve
+;   plain HTTP. No redirect for rejected requests (code != 0), for the ACME challenge tree,
+;   or when the raw target does not start with "/" (it would change the host) or holds CR/LF.
+(program [] ((%head str) (%code i64) (%path str) (%base str) (%now i64) (%conn_h str)) -> (bool str)
+  ((%line %rest_h %has_crlf) (call @prims/split_once %head "\r\n"))
+  ((%meth %rest1 %f1) (call @prims/split_once %line " "))
+  ((%target %ver %f2) (call @prims/split_once %rest1 " "))
+  (%rooted (call @prims/has_prefix %target "/"))
+  (%has_cr (call @prims/contains %target "\r"))
+  (%has_lf (call @prims/contains %target "\n"))
+  (%acme (call @prims/has_prefix %path ".well-known/acme-challenge/"))
+  (%no_base (prim str_eq %base ""))
+  (%has_base (prim not %no_base))
+  (%ok_code (prim eq %code 0))
+  (%clean (prim not (prim or %has_cr %has_lf)))
+  (%not_acme (prim not %acme))
+  (%a (prim and %has_base %ok_code))
+  (%b (prim and %rooted %clean))
+  (%c (prim and %a %b))
+  (%go (prim and %c %not_acme))
+  (%date (call @http_date %now))
+  (%extra (prim str_concat "\r\nLocation: " %base %target "\r\nDate: " %date %conn_h))
+  (%resp (call @format_head_x 301 "text/plain; charset=utf-8" 0 %extra))
+  (results %go %resp))

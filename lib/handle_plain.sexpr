@@ -1,7 +1,7 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; handle_plain(tx, root, conn, now, peer, allow) -> (cap tx, cap fs_root, cap conn, bool more)
+; handle_plain(tx, root, conn, now, peer, allow, base) -> (cap tx, cap fs_root, cap conn, bool more)
 ;   Serves one request on a plain connection. The read is one conn_read of up to 4096 bytes.
 ;   - A failed or empty read (idle timeout, peer closed) answers nothing, logs nothing, and
 ;     returns more = false.
@@ -12,9 +12,10 @@
 ;     request head (a pipelined request after it is not kept, so it is not silently lost),
 ;     the request parsed, and the response was not a 404. The response's Connection header
 ;     says the same thing, so client and server agree.
+;   base non-empty redirects requests to it (see http_redirect).
 ;   now is Unix epoch ms; peer is "ip:port". The connection is returned, not closed.
 
-(program [io fs net crypto clock sched] ((%tx (cap tx)) (%root (cap fs_root)) (%c (cap conn)) (%now i64) (%peer str) (%allow bool)) -> ((cap tx) (cap fs_root) (cap conn) bool)
+(program [io fs net crypto clock sched] ((%tx (cap tx)) (%root (cap fs_root)) (%c (cap conn)) (%now i64) (%peer str) (%allow bool) (%base str)) -> ((cap tx) (cap fs_root) (cap conn) bool)
   (%maxread (const i64 4096))
   (%zero (const i64 0))
   (%c404 (const i64 404))
@@ -45,14 +46,19 @@
         (%conn_h (select %keep %conn_ka %conn_cl))
         (%err_s (call @format_head %code %txt %zero %now))
         (%err_b (prim str_as_bytes %err_s))
+        ((%redir %redir_s) (call @http_redirect %head %code %path %base %now %conn_h))
+        (%redir_b (prim str_as_bytes %redir_s))
+        (%ok_serve (prim and %ok_req (prim not %redir)))
         ((%c3 %root3 %st)
-          (if %ok_req
+          (if %ok_serve
             (then
-              ((%c4 %r4 %s4) (call @plain_send_file %c1 %root %path %mcode %inm %ims %ae %now %conn_h))
+              ((%c4 %r4 %s4) (call @plain_send_file %c1 %root %path %mcode %inm %ims %ae %now %conn_h %target))
               (results %c4 %r4 %s4))
             (else
-              ((%c5 %w5 %we5) (bedrock conn_write %c1 %err_b))
-              (results %c5 %root %code))))
+              (%out_b (select %redir %redir_b %err_b))
+              (%out_st (select %redir 301 %code))
+              ((%c5 %w5 %we5) (bedrock conn_write %c1 %out_b))
+              (results %c5 %root %out_st))))
         (%is404 (prim eq %st %c404))
         (%not404 (prim not %is404))
         (%more (prim and %keep %not404))

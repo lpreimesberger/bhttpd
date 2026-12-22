@@ -1,0 +1,10 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_wrap_obj: wrap comma-joined members in braces: "{" + body + "}".
+; Pure: str -> str.
+(program [] ((%body str)) -> (str)
+  (%open (const str "{"))
+  (%close (const str "}"))
+  (%a (prim str_concat %open %body))
+  (%out (prim str_concat %a %close))
+  (results %out))

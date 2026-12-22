@@ -1,16 +1,17 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; serve_http(out, sch, fs, net, clk, host, port, max_reqs)
+; serve_http(out, sch, fs, net, clk, host, port, max_reqs, redirect_base)
 ;     -> (cap sched, cap fs_root, cap net, cap clock, bool ok, i64 err)
 ;   Plain HTTP/1.1 static server, one task per connection. It makes a log channel and spawns
 ;   log_writer, the only task that owns stdout, then runs serve_loop. Each connection
 ;   gets its own task (worker_plain / worker_tls), which keeps it open for keep-alive requests.
 ;   Needs --allow-sched at run time.
+;   redirect_base "" serves files; "https://host" redirects there, except ACME challenges.
 ;   Stops after max_reqs connections when max_reqs > 0, or serves forever when max_reqs == 0.
 ;   The host reclaims stdout when log_writer returns it.
 
-(program [io fs net crypto clock sched] ((%out (cap stdout)) (%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) bool i64)
+(program [io fs net crypto clock sched] ((%out (cap stdout)) (%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%host bytes) (%port i64) (%max_reqs i64) (%base str)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) bool i64)
   (%f (const bool false))
   ((%sch1 %cres) (bedrock chan_new %sch))
   ((%sch_o %fs_o %net_o %clk_o %ok_o %err_o)
@@ -20,7 +21,7 @@
         ((%sch_b %fs_b %net_b %clk_b %ok_b %err_b)
           (match %spres
             (arm 0 ()
-              ((%sch3 %fs3 %net3 %clk3 %tx3 %ok3 %err3) (call @serve_loop %sch2 %fs %net %clk %tx %host %port %max_reqs))
+              ((%sch3 %fs3 %net3 %clk3 %tx3 %ok3 %err3) (call @serve_loop %sch2 %fs %net %clk %tx %host %port %max_reqs %base))
               ((%tcl3 %tcle3) (bedrock tx_close/2 %tx3))
               (results %sch3 %fs3 %net3 %clk3 %ok3 %err3))
             (arm 1 (%ro %rrx %rerr)

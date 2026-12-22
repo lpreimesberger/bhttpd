@@ -1,0 +1,17 @@
+; acme_write_file: write bytes to a path inside the fs root (create/trunc).
+(program [fs] ((%fs (cap fs_root)) (%path str) (%data bytes)) -> ((cap fs_root) bool i64)
+  (%mode (const i64 14))
+  (%false (const bool false))
+  (%path_b (prim str_as_bytes %path))
+  ((%fs1 %opened) (bedrock fs_open %fs %path_b %mode))
+  ((%fs2 %ok %err)
+    (match %opened
+      (arm 0 (%f)
+        ((%f1 %wok %we) (bedrock fs_write %f %data))
+        ((%cok %ce) (bedrock fs_close/2 %f1))
+        (%ok2 (prim and %wok %cok))
+        (%err2 (select %wok %ce %we))
+        (results %fs1 %ok2 %err2))
+      (arm 1 (%oerr)
+        (results %fs1 %false %oerr))))
+  (results %fs2 %ok %err))

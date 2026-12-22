@@ -1,0 +1,12 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_is_null: true iff the (possibly whitespace-trimmed) value is null.
+; Pure: str -> bool.
+(program [] ((%val str)) -> (bool)
+  (%one (const i64 1))
+  (%b (prim str_as_bytes %val))
+  (%n (prim bytes_len %b))
+  ((%ok %typ) (call @validate %b %n))
+  (%is_null_t (prim eq %typ %one))
+  (%res (prim and %ok %is_null_t))
+  (results %res))

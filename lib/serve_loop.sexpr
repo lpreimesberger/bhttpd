@@ -1,7 +1,7 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; serve_loop(sch, fs, net, clk, tx, host, port, max_reqs) -> (cap sched, cap fs_root, cap net, cap clock, cap tx, bool ok, i64 err)
+; serve_loop(sch, fs, net, clk, tx, host, port, max_reqs, base) -> (cap sched, cap fs_root, cap net, cap clock, cap tx, bool ok, i64 err)
 ;   Binds host:port, announces it on the log channel, then accepts connections. Each accepted
 ;   connection goes to its own worker_plain task, with its own fs root (fs_subdir ".") and its own
 ;   log sender (tx_dup). If a step fails or the host refuses the spawn, the connection is closed
@@ -11,7 +11,7 @@
 ;   The dispatch is inline, not a separate call: a cap handed to a task must not cross a call
 ;   boundary that does not return it.
 
-(program [io fs net crypto clock sched] ((%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%tx (cap tx)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) (cap tx) bool i64)
+(program [io fs net crypto clock sched] ((%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%tx (cap tx)) (%host bytes) (%port i64) (%max_reqs i64) (%base str)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) (cap tx) bool i64)
   (%zero (const i64 0))
   (%one (const i64 1))
   (%t (const bool true))
@@ -41,12 +41,12 @@
                         ((%sE %tE %okE)
                           (match %tres
                             (arm 0 (%txd)
-                              ((%sF %spres) (spawn @worker_plain %l_sch %conn %sub %txd %now %peer))
+                              ((%sF %spres) (spawn @worker_plain %l_sch %conn %sub %txd %now %peer %base))
                               ((%sG %okG)
                                 (match %spres
                                   (arm 0 ()
                                     (results %sF %t))
-                                  (arm 1 (%rconn %rsub %rtxd %rnow %rpeer %rerr)
+                                  (arm 1 (%rconn %rsub %rtxd %rnow %rpeer %rbase %rerr)
                                     ((%rcc %rcce) (bedrock conn_close/2 %rconn))
                                     ((%rfc %rfce) (bedrock fs_root_close/2 %rsub))
                                     ((%rtc %rtce) (bedrock tx_close/2 %rtxd))

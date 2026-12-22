@@ -1,0 +1,15 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_join_comma: comma-join two builder fragments with no leading/trailing
+; comma. If a is empty returns b; if b is empty returns a; else a + "," + b.
+; Pure: str str -> str.
+(program [] ((%a str) (%b str)) -> (str)
+  (%empty (const str ""))
+  (%comma (const str ","))
+  (%a_empty (prim str_eq %a %empty))
+  (%b_empty (prim str_eq %b %empty))
+  (%joined0 (prim str_concat %a %comma))
+  (%joined (prim str_concat %joined0 %b))
+  (%r1 (if %a_empty (then (results %b)) (else (results %joined))))
+  (%out (if %b_empty (then (results %a)) (else (results %r1))))
+  (results %out))

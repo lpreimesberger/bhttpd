@@ -1,0 +1,10 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_get_bool: json_get + json_as_bool composed. Pure: str str -> (bool, bool).
+(program [] ((%obj str) (%key str)) -> (bool bool)
+  (%false (const bool false))
+  ((%gok %raw) (call @json_get %obj %key))
+  ((%sok %v) (call @json_as_bool %raw))
+  (%ok (prim and %gok %sok))
+  (%res (if %ok (then (results %v)) (else (results %false))))
+  (results %ok %res))

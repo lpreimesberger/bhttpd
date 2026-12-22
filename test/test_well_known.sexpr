@@ -1,0 +1,9 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: .well-known is served.
+(program [] () -> (bool)
+  ((%code %m %meth %tgt %path) (call @parse_request "GET /.well-known/acme-challenge/tok HTTP/1.1\r\n\r\n"))
+  (%c (prim eq %code 0))
+  (%p (prim str_eq %path ".well-known/acme-challenge/tok"))
+  (%ok (prim and %c %p))
+  (results %ok))

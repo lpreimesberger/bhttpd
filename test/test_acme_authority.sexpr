@@ -1,0 +1,11 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: port 443 is left out of ACME URLs; other ports are kept.
+(program [] () -> (bool)
+  (%h (const str "acme.example"))
+  (%a (call @acme_authority %h 443))
+  (%b (call @acme_authority %h 14000))
+  (%c1 (prim str_eq %a "acme.example"))
+  (%c2 (prim str_eq %b "acme.example:14000"))
+  (%all0 (prim and %c1 %c2))
+  (results %all0))

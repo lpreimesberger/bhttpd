@@ -1,0 +1,14 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: only URLs under the base yield a path.
+(program [] () -> (bool)
+  (%base (const str "https://acme.example"))
+  ((%ok1 %p1) (call @acme_url_path "https://acme.example/acme/new-nonce" %base))
+  ((%ok2 %p2) (call @acme_url_path "https://acme.example.evil/x" %base))
+  ((%ok3 %p3) (call @acme_url_path "https://other.example/x" %base))
+  (%c1 (prim and %ok1 (prim str_eq %p1 "/acme/new-nonce")))
+  (%c2 (prim not %ok2))
+  (%c3 (prim not %ok3))
+  (%all0 (prim and %c1 %c2))
+  (%all1 (prim and %all0 %c3))
+  (results %all1))

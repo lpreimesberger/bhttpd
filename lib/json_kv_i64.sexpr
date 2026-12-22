@@ -1,0 +1,14 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_kv_i64: build one JSON object member with an integer value:
+; "<esc(key)>":<val>. Pure: str i64 -> str.
+(program [] ((%k str) (%v i64)) -> (str)
+  (%quote (const str "\""))
+  (%colon (const str ":"))
+  (%ek (call @json_escape %k))
+  (%vs (prim i64_to_str %v))
+  (%q1 (prim str_concat %quote %ek))
+  (%q2 (prim str_concat %q1 %quote))
+  (%c1 (prim str_concat %q2 %colon))
+  (%out (prim str_concat %c1 %vs))
+  (results %out))

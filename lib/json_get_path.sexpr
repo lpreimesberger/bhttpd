@@ -1,0 +1,100 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_get_path: dot-separated path lookup across nested objects and arrays.
+; When the current node is an object the segment is looked up as a key; when
+; it is an array the segment is parsed as a non-negative base-10 index. An
+; empty path returns (true, trimmed_doc) when the document is valid. Returns
+; (false, "") on any miss, malformed path segment, or invalid JSON.
+; Pure: str str -> (bool, str).
+(program [] ((%doc str) (%path str)) -> (bool str)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%k123 (const i64 123))
+  (%k91 (const i64 91))
+  (%empty (const str ""))
+  (%false (const bool false))
+  (%true (const bool true))
+  (%b (prim str_as_bytes %doc))
+  (%n (prim bytes_len %b))
+  ((%vok %typ) (call @validate %b %n))
+  (%start (call @skip_ws %b %zero %n))
+  ((%rok %rend) (call @skip_value %b %start %n))
+  (%rlen (prim sub %rend %start))
+  ((%sok0 %node0) (prim bytes_slice %b %start %rlen))
+  (%pb (prim str_as_bytes %path))
+  (%pn (prim bytes_len %pb))
+  (%path_empty (prim eq %pn %zero))
+  ((%f_pos %f_node %f_nn %f_ok %f_done %f_pb %f_pn)
+    (theta ((%pos i64 %zero) (%node bytes %node0) (%nn i64 %rlen) (%ok bool %true) (%done bool %false)
+            (%pb bytes %pb) (%pn i64 %pn))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%k123_t (const i64 123))
+      (%k91_t (const i64 91))
+      (%false_t (const bool false))
+      (%true_t (const bool true))
+      (%seg_end (call @find_dot %pb %pos %pn))
+      (%seg_len (prim sub %seg_end %pos))
+      ((%ssok %seg) (prim bytes_slice %pb %pos %seg_len))
+      (%w (call @skip_ws %node %zero_t %nn))
+      ((%okc %c) (prim bytes_at %node %w))
+      (%is_ob (prim eq %c %k123_t))
+      (%is_ar (prim eq %c %k91_t))
+      ((%ofound %ovs %ove) (call @object_get %node %nn %seg %seg_len))
+      ((%iok %idx) (call @parse_index %seg %seg_len))
+      ((%afound %avs %ave) (call @array_get_span %node %nn %idx))
+      ((%node2 %nn2 %ok2)
+        (if %is_ob
+          (then
+            ((%node3 %nn3 %ok3)
+              (if %ofound
+                (then
+                  (%nlen (prim sub %ove %ovs))
+                  ((%sok2 %nnode) (prim bytes_slice %node %ovs %nlen))
+                  (results %nnode %nlen %ok))
+                (else
+                  (results %node %nn %false_t))))
+            (results %node3 %nn3 %ok3))
+          (else
+            ((%node3 %nn3 %ok3)
+              (if %is_ar
+                (then
+                  ((%node4 %nn4 %ok4)
+                    (if %iok
+                      (then
+                        ((%node5 %nn5 %ok5)
+                          (if %afound
+                            (then
+                              (%alen (prim sub %ave %avs))
+                              ((%sok3 %anode) (prim bytes_slice %node %avs %alen))
+                              (results %anode %alen %ok))
+                            (else
+                              (results %node %nn %false_t))))
+                        (results %node5 %nn5 %ok5))
+                      (else
+                        (results %node %nn %false_t))))
+                  (results %node4 %nn4 %ok4))
+                (else
+                  (results %node %nn %false_t))))
+            (results %node3 %nn3 %ok3))))
+      (%pos2 (prim add %seg_end %one_t))
+      (%at_end (prim lt %pn %pos2))
+      (%nfail (prim not %ok2))
+      (%ndone (prim or %nfail %at_end))
+      (%ncont (prim not %ndone))
+      (results %ncont %pos2 %node2 %nn2 %ok2 %ndone %pb %pn)))
+  (%ok_ok (prim and %vok %f_ok))
+  ((%sokf %sstr) (prim str_from_bytes %f_node))
+  (%ok_all (prim and %ok_ok %sokf))
+  (%rstr (if %ok_all (then (results %sstr)) (else (results %empty))))
+  ((%r_ok %r_str)
+    (if %path_empty
+      (then
+        ; empty path: return trimmed doc (if valid)
+        ((%sokp %sp) (prim str_from_bytes %node0))
+        (%okp (prim and %vok %sokp))
+        (%resp (if %okp (then (results %sp)) (else (results %empty))))
+        (results %okp %resp))
+      (else
+        (results %ok_all %rstr))))
+  (results %r_ok %r_str))

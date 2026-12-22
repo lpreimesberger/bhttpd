@@ -1,0 +1,7 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: files under a dot directory are 404, also percent-encoded.
+(program [] () -> (bool)
+  ((%code %m %meth %tgt %path) (call @parse_request "GET /a/%2egit/config HTTP/1.1\r\n\r\n"))
+  (%c (prim eq %code 404))
+  (results %c))

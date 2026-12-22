@@ -1,0 +1,8 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; dir_redirect_head: 301 head sending a directory URL without "/" to the one with it.
+(program [] ((%target str) (%now i64) (%conn_h str)) -> (str)
+  (%date (call @http_date %now))
+  (%extra (prim str_concat "\r\nLocation: " %target "/\r\nDate: " %date %conn_h))
+  (%head (call @format_head_x 301 "text/plain; charset=utf-8" 0 %extra))
+  (results %head))

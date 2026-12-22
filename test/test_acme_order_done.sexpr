@@ -1,0 +1,23 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; Test wrapper: waiting for a certificate does not stop at "ready"; "invalid" always stops.
+(program [] () -> (bool)
+  (%t (const bool true))
+  (%f (const bool false))
+  (%a (call @acme_order_done "ready" %f))
+  (%b (call @acme_order_done "ready" %t))
+  (%c (call @acme_order_done "valid" %t))
+  (%d (call @acme_order_done "invalid" %t))
+  (%e (call @acme_order_done "invalid" %f))
+  (%g (call @acme_order_done "pending" %f))
+  (%h (call @acme_order_done "processing" %t))
+  (%nb (prim not %b))
+  (%ng (prim not %g))
+  (%nh (prim not %h))
+  (%all0 (prim and %a %nb))
+  (%all1 (prim and %all0 %c))
+  (%all2 (prim and %all1 %d))
+  (%all3 (prim and %all2 %e))
+  (%all4 (prim and %all3 %ng))
+  (%all5 (prim and %all4 %nh))
+  (results %all5))

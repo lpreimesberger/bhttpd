@@ -1,0 +1,291 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; scan_number: strict RFC 8259 number scan. b[pos] is '-' or a digit. Grammar:
+; '-'? int frac? exp?  where int = '0' | [1-9][0-9]*, frac = '.' [0-9]+,
+; exp = [eE] [+-]? [0-9]+. Returns (ok, end) with end one past the number.
+; The terminator is any byte that cannot belong to the number (whitespace,
+; ',', '}', ']', or EOF); a leading zero followed by another digit is invalid.
+; Pure helper: (bytes, i64, i64) -> (bool, i64).
+(program [] ((%b bytes) (%pos i64) (%n i64)) -> (bool i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%k43 (const i64 43))
+  (%k45 (const i64 45))
+  (%k46 (const i64 46))
+  (%k48 (const i64 48))
+  (%k49 (const i64 49))
+  (%k57 (const i64 57))
+  (%k69 (const i64 69))
+  (%k101 (const i64 101))
+  (%true (const bool true))
+  (%false (const bool false))
+  ((%f_i %f_phase %f_ok %f_done %f_b %f_n)
+    (theta ((%i i64 %pos) (%phase i64 %zero) (%ok bool %true) (%done bool %false) (%b bytes %b) (%n i64 %n))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%two_t (const i64 2))
+      (%three_t (const i64 3))
+      (%four_t (const i64 4))
+      (%five_t (const i64 5))
+      (%six_t (const i64 6))
+      (%seven_t (const i64 7))
+      (%eight_t (const i64 8))
+      (%k43_t (const i64 43))
+      (%k45_t (const i64 45))
+      (%k46_t (const i64 46))
+      (%k48_t (const i64 48))
+      (%k49_t (const i64 49))
+      (%k57_t (const i64 57))
+      (%k69_t (const i64 69))
+      (%k101_t (const i64 101))
+      (%true_t (const bool true))
+      (%false_t (const bool false))
+      (%stopped (prim not %done))
+      (%active (prim and %stopped %ok))
+      ((%ni %nphase %nok %ndone)
+        (if %active
+          (then
+            ((%have %c) (prim bytes_at %b %i))
+            ; digit predicates
+            (%c_lt48 (prim lt %c %k48_t))
+            (%c_ge48 (prim not %c_lt48))
+            (%lt58 (prim lt %k57_t %c))
+            (%c_le57 (prim not %lt58))
+            (%is_digit (prim and %c_ge48 %c_le57))
+            (%c_lt49 (prim lt %c %k49_t))
+            (%c_ge49 (prim not %c_lt49))
+            (%is_1to9 (prim and %c_ge49 %c_le57))
+            (%is_zero (prim eq %c %k48_t))
+            (%is_dot (prim eq %c %k46_t))
+            (%is_e1 (prim eq %c %k69_t))
+            (%is_e2 (prim eq %c %k101_t))
+            (%is_e (prim or %is_e1 %is_e2))
+            (%is_plus (prim eq %c %k43_t))
+            (%is_minus (prim eq %c %k45_t))
+            (%is_sign (prim or %is_plus %is_minus))
+            ; phase 0: BEGIN (optional sign then first digit)
+            (%p0 (prim eq %phase %zero_t))
+            ((%ni1 %nph1 %nok1 %ndone1)
+              (if %p0
+                (then
+                  ((%ni2 %nph2 %nok2 %ndone2)
+                    (if %is_minus
+                      (then
+                        (%ip1 (prim add %i %one_t))
+                        (results %ip1 %one_t %ok %false_t))
+                      (else
+                        (results %i %one_t %ok %false_t))))
+                  (results %ni2 %nph2 %nok2 %ndone2))
+                (else
+                  ; phase 1: FIRST_INT
+                  (%p1 (prim eq %phase %one_t))
+                  ((%ni2 %nph2 %nok2 %ndone2)
+                    (if %p1
+                      (then
+                        ((%ni3 %nph3 %nok3 %ndone3)
+                          (if %have
+                            (then
+                              ((%ni4 %nph4 %nok4 %ndone4)
+                                (if %is_zero
+                                  (then
+                                    (%ip1 (prim add %i %one_t))
+                                    (results %ip1 %two_t %ok %false_t))
+                                  (else
+                                    ((%ni5 %nph5 %nok5 %ndone5)
+                                      (if %is_1to9
+                                        (then
+                                          (%ip1 (prim add %i %one_t))
+                                          (results %ip1 %three_t %ok %false_t))
+                                        (else
+                                          (results %i %one_t %false_t %true_t))))
+                                    (results %ni5 %nph5 %nok5 %ndone5))))
+                              (results %ni4 %nph4 %nok4 %ndone4))
+                            (else
+                              (results %i %one_t %false_t %true_t))))
+                        (results %ni3 %nph3 %nok3 %ndone3))
+                      (else
+                        ; phase 2: AFTER_ZERO
+                        (%p2 (prim eq %phase %two_t))
+                        ((%ni3 %nph3 %nok3 %ndone3)
+                          (if %p2
+                            (then
+                              ((%ni4 %nph4 %nok4 %ndone4)
+                                (if %have
+                                  (then
+                                    ((%ni5 %nph5 %nok5 %ndone5)
+                                      (if %is_dot
+                                        (then
+                                          (%ip1 (prim add %i %one_t))
+                                          (results %ip1 %four_t %ok %false_t))
+                                        (else
+                                          ((%ni6 %nph6 %nok6 %ndone6)
+                                            (if %is_e
+                                              (then
+                                                (%ip1 (prim add %i %one_t))
+                                                (results %ip1 %six_t %ok %false_t))
+                                              (else
+                                                (results %i %two_t %ok %true_t))))
+                                          (results %ni6 %nph6 %nok6 %ndone6))))
+                                    (results %ni5 %nph5 %nok5 %ndone5))
+                                  (else
+                                    (results %i %two_t %ok %true_t))))
+                              (results %ni4 %nph4 %nok4 %ndone4))
+                            (else
+                              ; phase 3: INT_REST
+                              (%p3 (prim eq %phase %three_t))
+                              ((%ni4 %nph4 %nok4 %ndone4)
+                                (if %p3
+                                  (then
+                                    ((%ni5 %nph5 %nok5 %ndone5)
+                                      (if %have
+                                        (then
+                                          ((%ni6 %nph6 %nok6 %ndone6)
+                                            (if %is_digit
+                                              (then
+                                                (%ip1 (prim add %i %one_t))
+                                                (results %ip1 %three_t %ok %false_t))
+                                              (else
+                                                ((%ni7 %nph7 %nok7 %ndone7)
+                                                  (if %is_dot
+                                                    (then
+                                                      (%ip1 (prim add %i %one_t))
+                                                      (results %ip1 %four_t %ok %false_t))
+                                                    (else
+                                                      ((%ni8 %nph8 %nok8 %ndone8)
+                                                        (if %is_e
+                                                          (then
+                                                            (%ip1 (prim add %i %one_t))
+                                                            (results %ip1 %six_t %ok %false_t))
+                                                          (else
+                                                            (results %i %three_t %ok %true_t))))
+                                                      (results %ni8 %nph8 %nok8 %ndone8))))
+                                                (results %ni7 %nph7 %nok7 %ndone7))))
+                                          (results %ni6 %nph6 %nok6 %ndone6))
+                                        (else
+                                          (results %i %three_t %ok %true_t))))
+                                    (results %ni5 %nph5 %nok5 %ndone5))
+                                  (else
+                                    ; phase 4: FRAC_FIRST
+                                    (%p4 (prim eq %phase %four_t))
+                                    ((%ni5 %nph5 %nok5 %ndone5)
+                                      (if %p4
+                                        (then
+                                          ((%ni6 %nph6 %nok6 %ndone6)
+                                            (if %have
+                                              (then
+                                                ((%ni7 %nph7 %nok7 %ndone7)
+                                                  (if %is_digit
+                                                    (then
+                                                      (%ip1 (prim add %i %one_t))
+                                                      (results %ip1 %five_t %ok %false_t))
+                                                    (else
+                                                      (results %i %four_t %false_t %true_t))))
+                                                (results %ni7 %nph7 %nok7 %ndone7))
+                                              (else
+                                                (results %i %four_t %false_t %true_t))))
+                                          (results %ni6 %nph6 %nok6 %ndone6))
+                                        (else
+                                          ; phase 5: FRAC_REST
+                                          (%p5 (prim eq %phase %five_t))
+                                          ((%ni6 %nph6 %nok6 %ndone6)
+                                            (if %p5
+                                              (then
+                                                ((%ni7 %nph7 %nok7 %ndone7)
+                                                  (if %have
+                                                    (then
+                                                      ((%ni8 %nph8 %nok8 %ndone8)
+                                                        (if %is_digit
+                                                          (then
+                                                            (%ip1 (prim add %i %one_t))
+                                                            (results %ip1 %five_t %ok %false_t))
+                                                          (else
+                                                            ((%ni9 %nph9 %nok9 %ndone9)
+                                                              (if %is_e
+                                                                (then
+                                                                  (%ip1 (prim add %i %one_t))
+                                                                  (results %ip1 %six_t %ok %false_t))
+                                                                (else
+                                                                  (results %i %five_t %ok %true_t))))
+                                                            (results %ni9 %nph9 %nok9 %ndone9))))
+                                                      (results %ni8 %nph8 %nok8 %ndone8))
+                                                    (else
+                                                      (results %i %five_t %ok %true_t))))
+                                                (results %ni7 %nph7 %nok7 %ndone7))
+                                              (else
+                                                ; phase 6: EXP_SIGN
+                                                (%p6 (prim eq %phase %six_t))
+                                                ((%ni7 %nph7 %nok7 %ndone7)
+                                                  (if %p6
+                                                    (then
+                                                      ((%ni8 %nph8 %nok8 %ndone8)
+                                                        (if %have
+                                                          (then
+                                                            ((%ni9 %nph9 %nok9 %ndone9)
+                                                              (if %is_sign
+                                                                (then
+                                                                  (%ip1 (prim add %i %one_t))
+                                                                  (results %ip1 %seven_t %ok %false_t))
+                                                                (else
+                                                                  (results %i %seven_t %ok %false_t))))
+                                                            (results %ni9 %nph9 %nok9 %ndone9))
+                                                          (else
+                                                            (results %i %six_t %false_t %true_t))))
+                                                      (results %ni8 %nph8 %nok8 %ndone8))
+                                                    (else
+                                                      ; phase 7: EXP_FIRST
+                                                      (%p7 (prim eq %phase %seven_t))
+                                                      ((%ni8 %nph8 %nok8 %ndone8)
+                                                        (if %p7
+                                                          (then
+                                                            ((%ni9 %nph9 %nok9 %ndone9)
+                                                              (if %have
+                                                                (then
+                                                                  ((%ni10 %nph10 %nok10 %ndone10)
+                                                                    (if %is_digit
+                                                                      (then
+                                                                        (%ip1 (prim add %i %one_t))
+                                                                        (results %ip1 %eight_t %ok %false_t))
+                                                                      (else
+                                                                        (results %i %seven_t %false_t %true_t))))
+                                                                  (results %ni10 %nph10 %nok10 %ndone10))
+                                                                (else
+                                                                  (results %i %seven_t %false_t %true_t))))
+                                                            (results %ni9 %nph9 %nok9 %ndone9))
+                                                          (else
+                                                            ; phase 8: EXP_REST
+                                                            (%p8 (prim eq %phase %eight_t))
+                                                            ((%ni9 %nph9 %nok9 %ndone9)
+                                                              (if %p8
+                                                                (then
+                                                                  ((%ni10 %nph10 %nok10 %ndone10)
+                                                                    (if %have
+                                                                      (then
+                                                                        ((%ni11 %nph11 %nok11 %ndone11)
+                                                                          (if %is_digit
+                                                                            (then
+                                                                              (%ip1 (prim add %i %one_t))
+                                                                              (results %ip1 %eight_t %ok %false_t))
+                                                                            (else
+                                                                              (results %i %eight_t %ok %true_t))))
+                                                                        (results %ni11 %nph11 %nok11 %ndone11))
+                                                                      (else
+                                                                        (results %i %eight_t %ok %true_t))))
+                                                                  (results %ni10 %nph10 %nok10 %ndone10))
+                                                                (else
+                                                                  ; unknown phase: should not happen
+                                                                  (results %i %phase %false_t %true_t))))
+                                                            (results %ni9 %nph9 %nok9 %ndone9))))
+                                                      (results %ni8 %nph8 %nok8 %ndone8))))
+                                                (results %ni7 %nph7 %nok7 %ndone7))))
+                                          (results %ni6 %nph6 %nok6 %ndone6))))
+                                    (results %ni5 %nph5 %nok5 %ndone5))))
+                              (results %ni4 %nph4 %nok4 %ndone4))))
+                        (results %ni3 %nph3 %nok3 %ndone3))))
+                  (results %ni2 %nph2 %nok2 %ndone2))))
+            (results %ni1 %nph1 %nok1 %ndone1))
+          (else
+            (results %i %phase %ok %done))))
+      (%nd (prim not %ndone))
+      (%cont (prim and %nd %nok))
+      (results %cont %ni %nphase %nok %ndone %b %n)))
+  (results %f_ok %f_i))

@@ -1,0 +1,32 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_array_get: (true, raw_element_json) for 0-based idx (0 <= idx < len),
+; else (false, ""). Rejects malformed JSON. Pure: str i64 -> (bool, str).
+(program [] ((%arr str) (%idx i64)) -> (bool str)
+  (%zero (const i64 0))
+  (%five (const i64 5))
+  (%empty (const str ""))
+  (%false (const bool false))
+  (%b (prim str_as_bytes %arr))
+  (%n (prim bytes_len %b))
+  ((%ok %typ) (call @validate %b %n))
+  (%typ_arr (prim eq %typ %five))
+  (%is_arr (prim and %ok %typ_arr))
+  ((%r_ok %r_str)
+    (if %is_arr
+      (then
+        ((%found %vs %ve) (call @array_get_span %b %n %idx))
+        ((%r_ok2 %r_str2)
+          (if %found
+            (then
+              (%vlen (prim sub %ve %vs))
+              ((%sok %raw) (prim bytes_slice %b %vs %vlen))
+              ((%sok2 %sstr) (prim str_from_bytes %raw))
+              (%res (if %sok2 (then (results %sstr)) (else (results %empty))))
+              (results %sok2 %res))
+            (else
+              (results %false %empty))))
+        (results %r_ok2 %r_str2))
+      (else
+        (results %false %empty))))
+  (results %r_ok %r_str))

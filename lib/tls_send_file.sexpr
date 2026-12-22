@@ -1,13 +1,14 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; tls_send_file(tls, root, path, mcode, inm, ims, ae, now, conn_h) -> (cap tls, cap fs_root, i64 status)
+; tls_send_file(tls, root, path, mcode, inm, ims, ae, now, conn_h, target) -> (cap tls, cap fs_root, i64 status)
 ;   conn_h: the Connection header line for 200 and 304 (see plain_send_file).
 ;   TLS twin of plain_send_file (tls_write, tls_stream_file); same logic.
 ;   path   served relative path (from parse_request), e.g. "index.html"
 ;   mcode  1 = GET (headers + body), 2 = HEAD (headers only)
 ;   inm    If-None-Match value ("" when absent); ims If-Modified-Since value; ae Accept-Encoding value
 ;   now    Unix epoch ms, for the Date header
+;   target is the raw request path; a directory asked for without "/" is redirected (301).
 ;   A regular file of at most 1 MiB is read whole. Its ETag is the quoted SHA-256 of the
 ;   content, with "-gzip" added for a gzip variant. When the client accepts gzip and the
 ;   type is compressible (compressible_mime), the body is gzip_compress level 6 with
@@ -17,7 +18,7 @@
 ;   check. A missing path or non-regular file answers 404. Every 200 and 304 carries
 ;   Last-Modified, Date, Vary: Accept-Encoding and Cache-Control: no-cache.
 
-(program [io fs net crypto] ((%t (cap tls)) (%root (cap fs_root)) (%path str) (%mcode i64) (%inm str) (%ims str) (%ae str) (%now i64) (%conn_h str)) -> ((cap tls) (cap fs_root) i64)
+(program [io fs net crypto] ((%t (cap tls)) (%root (cap fs_root)) (%path str) (%mcode i64) (%inm str) (%ims str) (%ae str) (%now i64) (%conn_h str) (%target str)) -> ((cap tls) (cap fs_root) i64)
   (%zero (const i64 0))
   (%one (const i64 1))
   (%chunk_get (const i64 4096))
@@ -123,7 +124,18 @@
                     (results %c_o %root_o %st_o))))
               (results %c_s %root_s %st_s))
             (else
-              ((%c5 %w5 %we5) (bedrock tls_write %t %nf_b))
-              (results %c5 %root1 %c404))))
+              (%is_dir_kind (prim eq %kind 2))
+              (%redirect (prim and %sok %is_dir_kind))
+              ((%c6 %st6)
+                (if %redirect
+                  (then
+                    (%rs (call @dir_redirect_head %target %now %conn_h))
+                    (%rb (prim str_as_bytes %rs))
+                    ((%c7 %w7 %we7) (bedrock tls_write %t %rb))
+                    (results %c7 301))
+                  (else
+                    ((%c5 %w5 %we5) (bedrock tls_write %t %nf_b))
+                    (results %c5 %c404))))
+              (results %c6 %root1 %st6))))
         (results %c_e %root_e %st_e))))
   (results %c_r %root_r %st_r))

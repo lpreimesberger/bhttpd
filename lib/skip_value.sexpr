@@ -1,0 +1,146 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; skip_value: find the byte just past the JSON value starting at b[pos].
+; Strings are scanned (escapes honored and validated); containers are matched
+; by brace/bracket depth with strings skipped; scalars run to the next
+; structural delimiter. Returns (ok, end). Assumes the document was already
+; validated. Pure helper: (bytes, i64, i64) -> (bool, i64).
+(program [] ((%b bytes) (%pos i64) (%n i64)) -> (bool i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%k34 (const i64 34))
+  (%k123 (const i64 123))
+  (%k91 (const i64 91))
+  (%k125 (const i64 125))
+  (%k93 (const i64 93))
+  (%k32 (const i64 32))
+  (%k9 (const i64 9))
+  (%k10 (const i64 10))
+  (%k13 (const i64 13))
+  (%k44 (const i64 44))
+  (%true (const bool true))
+  (%false (const bool false))
+  ((%have %c) (prim bytes_at %b %pos))
+  (%is_q (prim eq %c %k34))
+  (%is_ob (prim eq %c %k123))
+  (%is_ar (prim eq %c %k91))
+  (%is_cont (prim or %is_ob %is_ar))
+  ((%o1 %e1)
+    (if %is_q
+      (then
+        ((%sok %send) (call @scan_string %b %pos %n))
+        (results %sok %send))
+      (else
+        ((%o2 %e2)
+          (if %is_cont
+            (then
+              ; brace/bracket matching with string skipping
+              ((%f_i %f_depth %f_ok %f_done %f_b %f_n)
+                (theta ((%i i64 %pos) (%depth i64 %zero) (%ok bool %true) (%done bool %false) (%b bytes %b) (%n i64 %n))
+                  (%zero_t (const i64 0))
+                  (%one_t (const i64 1))
+                  (%k34_t (const i64 34))
+                  (%k123_t (const i64 123))
+                  (%k91_t (const i64 91))
+                  (%k125_t (const i64 125))
+                  (%k93_t (const i64 93))
+                  (%false_t (const bool false))
+                  (%true_t (const bool true))
+                  (%stopped (prim not %done))
+                  (%active (prim and %stopped %ok))
+                  ((%ni %ndepth %nok %ndone)
+                    (if %active
+                      (then
+                        (%inr (prim lt %i %n))
+                        ((%ni2 %nd2 %nok2 %ndone2)
+                          (if %inr
+                            (then
+                              ((%okc %cc) (prim bytes_at %b %i))
+                              (%c_q (prim eq %cc %k34_t))
+                              (%c_ob (prim eq %cc %k123_t))
+                              (%c_ar (prim eq %cc %k91_t))
+                              (%c_cb (prim eq %cc %k125_t))
+                              (%c_rb (prim eq %cc %k93_t))
+                              (%open (prim or %c_ob %c_ar))
+                              (%close (prim or %c_cb %c_rb))
+                              ((%ni3 %nd3 %nok3 %ndone3)
+                                (if %c_q
+                                  (then
+                                    ((%sok %send) (call @scan_string %b %i %n))
+                                    ((%ni4 %nd4 %nok4 %ndone4)
+                                      (if %sok
+                                        (then
+                                          (results %send %depth %ok %false_t))
+                                        (else
+                                          (results %i %depth %false_t %true_t))))
+                                    (results %ni4 %nd4 %nok4 %ndone4))
+                                  (else
+                                    ((%ni4 %nd4 %nok4 %ndone4)
+                                      (if %open
+                                        (then
+                                          (%nd (prim add %depth %one_t))
+                                          (%ip1 (prim add %i %one_t))
+                                          (results %ip1 %nd %ok %false_t))
+                                        (else
+                                          ((%ni5 %nd5 %nok5 %ndone5)
+                                            (if %close
+                                              (then
+                                                (%nd (prim sub %depth %one_t))
+                                                (%ip1 (prim add %i %one_t))
+                                                (%is0 (prim eq %nd %zero_t))
+                                                (results %ip1 %nd %ok %is0))
+                                              (else
+                                                (%ip1 (prim add %i %one_t))
+                                                (results %ip1 %depth %ok %false_t))))
+                                          (results %ni5 %nd5 %nok5 %ndone5))))
+                                    (results %ni4 %nd4 %nok4 %ndone4))))
+                              (results %ni3 %nd3 %nok3 %ndone3))
+                            (else
+                              ; ran off the end inside a container
+                              (results %i %depth %false_t %true_t))))
+                        (results %ni2 %nd2 %nok2 %ndone2))
+                      (else
+                        (results %i %depth %ok %done))))
+                  (%nd (prim not %ndone))
+                  (%cont (prim and %nd %nok))
+                  (results %cont %ni %ndepth %nok %ndone %b %n)))
+              (%end (if %f_ok (then (results %f_i)) (else (results %n))))
+              (results %f_ok %end))
+            (else
+              ; scalar: run to next delimiter or EOF
+              ((%f_i %f_b %f_n)
+                (theta ((%i i64 %pos) (%b bytes %b) (%n i64 %n))
+                  (%one_t (const i64 1))
+                  (%k32_t (const i64 32))
+                  (%k9_t (const i64 9))
+                  (%k10_t (const i64 10))
+                  (%k13_t (const i64 13))
+                  (%k44_t (const i64 44))
+                  (%k125_t (const i64 125))
+                  (%k93_t (const i64 93))
+                  (%ip1 (prim add %i %one_t))
+                  (%inr (prim lt %ip1 %n))
+                  ((%okc %cc) (prim bytes_at %b %ip1))
+                  (%w1 (prim eq %cc %k32_t))
+                  (%w2 (prim eq %cc %k9_t))
+                  (%w3 (prim eq %cc %k10_t))
+                  (%w4 (prim eq %cc %k13_t))
+                  (%w5 (prim eq %cc %k44_t))
+                  (%w6 (prim eq %cc %k125_t))
+                  (%w7 (prim eq %cc %k93_t))
+                  (%wa (prim or %w1 %w2))
+                  (%wb (prim or %w3 %w4))
+                  (%wc (prim or %wa %wb))
+                  (%wd (prim or %w5 %w6))
+                  (%we (prim or %wd %w7))
+                  (%delim (prim or %wc %we))
+                  (%ndelim (prim not %delim))
+                  (%adv (prim and %inr %ndelim))
+                  (%ni (if %adv (then (results %ip1)) (else (results %i))))
+                  (%more (prim lt %ni %n))
+                  (%cont (prim and %adv %more))
+                  (results %cont %ni %b %n)))
+              (%end (prim add %f_i %one))
+              (results %true %end))))
+        (results %o2 %e2))))
+  (results %o1 %e1))

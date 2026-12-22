@@ -1,0 +1,26 @@
+; acme_install_chain: replace the chain file only with a good certificate response. It writes
+; <path>.tmp and renames it over <path>, so a failed renewal leaves the old chain in place.
+(program [fs] ((%fs (cap fs_root)) (%path str) (%status i64) (%body bytes)) -> ((cap fs_root) bool i64)
+  (%good (call @acme_chain_ok %status %body))
+  ((%fs_o %ok_o %err_o)
+    (if %good
+      (then
+        (%suffix (const str ".tmp"))
+        (%tmp (prim str_concat %path %suffix))
+        ((%fs1 %wok %werr) (call @acme_write_file %fs %tmp %body))
+        ((%fs2 %ok2 %err2)
+          (if %wok
+            (then
+              (%tmp_b (prim str_as_bytes %tmp))
+              (%path_b (prim str_as_bytes %path))
+              ((%fs3 %rok %rerr) (bedrock fs_rename %fs1 %tmp_b %path_b))
+              (results %fs3 %rok %rerr))
+            (else
+              (%no (const bool false))
+              (results %fs1 %no %werr))))
+        (results %fs2 %ok2 %err2))
+      (else
+        (%no2 (const bool false))
+        (%inval (const i64 22))
+        (results %fs %no2 %inval))))
+  (results %fs_o %ok_o %err_o))

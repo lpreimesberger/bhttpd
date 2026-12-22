@@ -1,0 +1,182 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; renew(ks, fs, net, mono, acct_slot, leaf_slot, domain, email, chain_path, acme_host, acme_port, dir_path)
+;     -> (cap keystore, cap fs_root, cap net, cap mono, bool ok, i64 err, str log)
+;   Runs a full RFC 8555 issuance against an ACME server (default Pebble). The account and leaf
+;   keys are opened from keystore slots (sealed), the http-01 challenge key authorization is
+;   written to .well-known/acme-challenge/<token> in the fs root (served by an http-01 responder
+;   such as serve_http), and the issued PEM chain replaces chain_path only if the download
+;   succeeded. Returns the SAN and
+;   the log string with not_after etc. No key material ever leaves the keystore.
+
+(program [net crypto fs clock] ((%ks (cap keystore)) (%fs (cap fs_root)) (%net (cap net)) (%mono (cap mono)) (%acct_slot str) (%leaf_slot str) (%domain str) (%email str) (%chain_path str) (%acme_host str) (%acme_port i64) (%dir_path str)) -> ((cap keystore) (cap fs_root) (cap net) (cap mono) bool i64 str)
+  (%zero (const i64 0))
+  (%false (const bool false))
+  (%true (const bool true))
+  (%empty_s (const str ""))
+  (%empty_b (const bytes #x""))
+  (%ua (const str "User-Agent: bhttpd-renew/0.1\r\n"))
+  (%m_get (const str "GET"))
+  (%m_head (const str "HEAD"))
+  (%loc_hdr (const str "Location"))
+  (%k_non (const str "newNonce"))
+  (%k_acc (const str "newAccount"))
+  (%k_ord (const str "newOrder"))
+  (%k_fin (const str "finalize"))
+  (%k_cert (const str "certificate"))
+  (%k_authz (const str "authorizations"))
+  (%pay_chal (const str "{}"))
+  (%max_poll (const i64 40))
+  (%https (const str "https://"))
+  (%host_hdr (call @acme_authority %acme_host %acme_port))
+  (%wait_ready (const bool false))
+  (%wait_cert (const bool true))
+  (%b1 (prim str_concat %https %host_hdr))
+  (%dir_url (prim str_concat %b1 %dir_path))
+
+  ((%ks1 %acc) (bedrock key_open_ecdsa_p384 %ks %acct_slot))
+  ((%ks_o %fs_o %net_o %mono_o %ok_o %err_o %log_o)
+    (match %acc
+      (arm 0 (%ak %apk)
+        ((%ks2 %leaf) (bedrock key_open_ecdsa_p384 %ks1 %leaf_slot))
+        ((%ks_x %fs_x %net_x %mono_x %ok_x %err_x %log_x)
+          (match %leaf
+            (arm 0 (%lk %lpk)
+              ; --- GET directory ---
+              ((%net1 %dok %dst %dh %db %de) (call @acme_http_req %net %m_get %dir_url %b1 %host_hdr %acme_host %acme_port %ua %empty_b))
+              ((%dbok %dir) (prim str_from_bytes %db))
+              ((%nnok %nn_url) (call @json_get_str %dir %k_non))
+              ((%naok %na_url) (call @json_get_str %dir %k_acc))
+              ((%nook %no_url) (call @json_get_str %dir %k_ord))
+              (%dir_good (prim and %dok (prim and %dbok (prim and %nnok (prim and %naok %nook)))))
+
+              ; --- HEAD newNonce -> nonce1 ---
+              ((%net2 %hok %hst %hh %hb %he) (call @acme_http_req %net1 %m_head %nn_url %b1 %host_hdr %acme_host %acme_port %ua %empty_b))
+              ((%n1ok %nonce1) (call @acme_nonce_of %hh))
+
+              ; --- newAccount (jwk) ---
+              ((%jok %jwk) (call @acme/acme_jwk_p384 %apk))
+              (%prot_acct (call @acme/acme_jws_protected_jwk %nonce1 %na_url %jwk))
+              (%pay_acct (call @acme/acme_new_account_payload %email %true))
+              ((%net3 %ak1 %aok %nonce2 %ast %ah %ab %ae) (call @acme_post_signed %net2 %ak %prot_acct %pay_acct %na_url %b1 %host_hdr %acme_host %acme_port))
+              ((%kidok %kid) (call @wire/http_header_get %ah %loc_hdr))
+
+              ; --- newOrder (kid) ---
+              ((%pok %pay_ord) (call @acme/acme_new_order_payload %domain))
+              (%prot_ord (call @acme/acme_jws_protected_kid %nonce2 %no_url %kid))
+              ((%net4 %ak2 %ook %nonce3 %ost %oh %ob %oe) (call @acme_post_signed %net3 %ak1 %prot_ord %pay_ord %no_url %b1 %host_hdr %acme_host %acme_port))
+              ((%ourlok %order_url) (call @wire/http_header_get %oh %loc_hdr))
+              ((%obok %obody) (prim str_from_bytes %ob))
+              ((%furlok %fin_url) (call @json_get_str %obody %k_fin))
+
+              ; --- authorization[0] ---
+              ((%azok %authz_arr) (call @json_get %obody %k_authz))
+              ((%azlen_ok %azlen) (call @json_array_len %authz_arr))
+              ((%az0ok %authz_raw) (call @json_array_get %authz_arr %zero))
+              ((%azsok %authz_url) (call @json_as_str %authz_raw))
+
+              ; --- POST-as-GET authorization ---
+              (%prot_authz (call @acme/acme_jws_protected_kid %nonce3 %authz_url %kid))
+              ((%net5 %ak3 %azreq_ok %nonce4 %azst %azh %azb %aze) (call @acme_post_signed %net4 %ak2 %prot_authz %empty_s %authz_url %b1 %host_hdr %acme_host %acme_port))
+              ((%azbok %azbody) (prim str_from_bytes %azb))
+
+              ; --- find http-01 challenge + key auth ---
+              ((%c_ok %chall_url %token) (call @acme_find_http01 %azbody))
+              ((%thok %thumb) (call @acme/acme_jwk_thumbprint_p384 %apk))
+              ((%kaok %keyauth) (call @acme/acme_http01_key_auth %token %thumb))
+
+              ; --- write challenge file, then order it before the trigger ---
+              ((%fs1 %wcok %wcerr) (call @acme_write_challenge %fs %token %keyauth))
+              ((%fs1b %net5b %ak3b) (seq %fs1 %net5 %ak3))
+
+              ; --- trigger challenge ---
+              (%prot_chal (call @acme/acme_jws_protected_kid %nonce4 %chall_url %kid))
+              ((%net6 %ak4 %ch_ok %nonce5 %chst %chh %chb %che) (call @acme_post_signed %net5b %ak3b %prot_chal %pay_chal %chall_url %b1 %host_hdr %acme_host %acme_port))
+
+              ; --- poll order until ready/valid ---
+              ((%net7 %ak5 %mono1 %pokk %nonce6 %ostatus %obody2 %poerr) (call @acme_poll_order %net6 %ak4 %order_url %kid %nonce5 %max_poll %b1 %host_hdr %acme_host %acme_port %mono %wait_ready))
+
+              ; --- finalize ---
+              ((%lk1 %csrok %csr %cserr) (call @x509/x509_csr_create_p384 %lk %lpk %domain %domain))
+              (%pay_fin (call @acme/acme_finalize_payload %csr))
+              (%prot_fin (call @acme/acme_jws_protected_kid %nonce6 %fin_url %kid))
+              ((%net8 %ak6 %fok %nonce7 %fst %fh %fb %fe) (call @acme_post_signed %net7 %ak5 %prot_fin %pay_fin %fin_url %b1 %host_hdr %acme_host %acme_port))
+
+              ; --- poll order until valid ---
+              ((%net9 %ak7 %mono2 %pokk2 %nonce8 %vstatus %vbody %voerr) (call @acme_poll_order %net8 %ak6 %order_url %kid %nonce7 %max_poll %b1 %host_hdr %acme_host %acme_port %mono1 %wait_cert))
+
+              ; --- certificate URL + POST-as-GET ---
+              ((%certok %cert_url) (call @json_get_str %vbody %k_cert))
+              (%prot_cert (call @acme/acme_jws_protected_kid %nonce8 %cert_url %kid))
+              ((%net10 %ak8 %cok %nonce9 %cst %chh2 %cb %ce) (call @acme_post_signed %net9 %ak7 %prot_cert %empty_s %cert_url %b1 %host_hdr %acme_host %acme_port))
+
+              ; --- write chain ---
+              ((%fs2 %wfok %wferr) (call @acme_install_chain %fs1b %chain_path %cst %cb))
+
+              ; --- parse leaf cert ---
+              ((%pemok %der) (call @x509/x509_pem_first_cert %cb))
+              ((%vok %nb %na) (call @x509/x509_cert_validity %der))
+              ((%sok %san) (call @x509/x509_cert_san_dns %der))
+
+              ; --- release keys ---
+              ((%raok %raerr) (bedrock key_release_ecdsa_p384/2 %ak8))
+              ((%rlok %rlerr) (bedrock key_release_ecdsa_p384/2 %lk1))
+
+              ; --- overall ok ---
+              (%ok_a (prim and %dir_good %hok))
+              (%ok_b (prim and %n1ok %aok))
+              (%ok_c (prim and %ook %azreq_ok))
+              (%ok_d (prim and %c_ok %ch_ok))
+              (%ok_e (prim and %pokk %csrok))
+              (%ok_f (prim and %fok %pokk2))
+              (%ok_g (prim and %cok %wfok))
+              (%ok_h (prim and %pemok %vok))
+              (%ok_i (prim and %ok_a (prim and %ok_b (prim and %ok_c (prim and %ok_d (prim and %ok_e (prim and %ok_f (prim and %ok_g (prim and %ok_h %sok)))))))))
+
+              ; --- log ---
+              (%dst_s (prim i64_to_str %dst))
+              (%ast_s (prim i64_to_str %ast))
+              (%ost_s (prim i64_to_str %ost))
+              (%fst_s (prim i64_to_str %fst))
+              (%cst_s (prim i64_to_str %cst))
+              (%na_s (prim i64_to_str %na))
+              (%cb_len (prim bytes_len %cb))
+              (%cb_s (prim i64_to_str %cb_len))
+              (%t_dir (const str "dir="))
+              (%t_acct (const str " acct="))
+              (%t_order (const str " order="))
+              (%t_rdy (const str " ready="))
+              (%t_fin (const str " fin="))
+              (%t_cert (const str " cert="))
+              (%t_san (const str " san="))
+              (%t_na (const str " not_after="))
+              (%t_pem (const str " pem_bytes="))
+              (%t_ka (const str " keyauth="))
+              (%l1 (prim str_concat %t_dir %dst_s))
+              (%l2 (prim str_concat %l1 %t_acct))
+              (%l3 (prim str_concat %l2 %ast_s))
+              (%l4 (prim str_concat %l3 %t_order))
+              (%l5 (prim str_concat %l4 %ost_s))
+              (%l6 (prim str_concat %l5 %t_rdy))
+              (%l7 (prim str_concat %l6 %ostatus))
+              (%l8 (prim str_concat %l7 %t_fin))
+              (%l9 (prim str_concat %l8 %fst_s))
+              (%la (prim str_concat %l9 %t_cert))
+              (%lb (prim str_concat %la %cst_s))
+              (%lc (prim str_concat %lb %t_san))
+              (%ld (prim str_concat %lc %san))
+              (%le (prim str_concat %ld %t_na))
+              (%lf (prim str_concat %le %na_s))
+              (%lg (prim str_concat %lf %t_pem))
+              (%lh (prim str_concat %lg %cb_s))
+              (%li (prim str_concat %lh %t_ka))
+              (%log3 (prim str_concat %li %keyauth))
+              (results %ks2 %fs2 %net10 %mono2 %ok_i %zero %log3))
+            (arm 1 (%leaf_err)
+              ((%ra2 %ra2e) (bedrock key_release_ecdsa_p384/2 %ak))
+              (results %ks2 %fs %net %mono %false %leaf_err "leaf key open failed"))))
+        (results %ks_x %fs_x %net_x %mono_x %ok_x %err_x %log_x))
+      (arm 1 (%acc_err)
+        (results %ks1 %fs %net %mono %false %acc_err "account key open failed"))))
+  (results %ks_o %fs_o %net_o %mono_o %ok_o %err_o %log_o))

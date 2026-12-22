@@ -1,0 +1,9 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_as_i64: parse an exact RFC 8259 integer into a signed i64. Accepts
+; 0, -0 -> 0, 9223372036854775807 and -9223372036854775808; rejects overflow,
+; floats/decimals/exponents, leading zeros, '+1', and non-numbers.
+; Pure: str -> (bool, i64).
+(program [] ((%val str)) -> (bool i64)
+  ((%ok %v) (call @parse_json_int %val))
+  (results %ok %v))

@@ -1,0 +1,11 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; acme_authority: host[:port] as it appears in ACME URLs and the Host header.
+(program [] ((%host str) (%port i64)) -> (str)
+  (%colon (const str ":"))
+  (%port_s (prim i64_to_str %port))
+  (%h1 (prim str_concat %host %colon))
+  (%out (prim str_concat %h1 %port_s))
+  (%is_default (prim eq %port 443))
+  (%auth (select %is_default %host %out))
+  (results %auth))

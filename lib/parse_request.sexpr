@@ -9,12 +9,13 @@
 ;   mcode   1 = GET, 2 = HEAD, 0 = other
 ;   method  raw method token (for the request log)
 ;   target  raw request target without ?query (for the request log)
-;   path    served relative path: "/" -> "index.html", otherwise the decoded
-;           target with its leading "/" removed. "" when code != 0.
+;   path    served relative path: the decoded target with its leading "/" removed, with
+;           "index.html" appended when it ends in "/". "" when code != 0.
 ;
 ; Path rules: percent-decoded via @http::url_decode (so "+" is left as-is);
 ; the decoded path must start with "/" and must not contain NUL, a backslash,
 ; or a ".." segment ("/../" or a trailing "/..").
+; A segment starting with "." is hidden (code 404), except the leading "/.well-known".
 
 (program [] ((%head str)) -> (i64 i64 str str str)
   (%crlf (const str "\r\n"))
@@ -70,10 +71,22 @@
   ; ---- map to a served relative path ----
   (%is_root (prim str_eq %decoded %root))
   ((%stripped %sfound) (call @prims/strip_prefix %decoded %slash))
-  (%mapped (select %is_root %index %stripped))
-  (%served (select %path_ok %mapped %empty))
+  (%is_dir (call @prims/has_suffix %decoded %root))
+  (%dir_index (prim str_concat %stripped %index))
+  (%m_dir (select %is_dir %dir_index %stripped))
+  (%mapped (select %is_root %index %m_dir))
+  ; ---- dot files and directories are hidden, except the .well-known tree itself ----
+  ((%wk_rest %is_wk) (call @prims/strip_prefix %decoded "/.well-known"))
+  (%wk_sub (call @prims/has_prefix %wk_rest "/"))
+  (%in_wk (prim and %is_wk %wk_sub))
+  (%visible_part (select %in_wk %wk_rest %decoded))
+  (%hidden (call @prims/contains %visible_part "/."))
+  (%shown (prim not %hidden))
+  (%serve_ok (prim and %path_ok %shown))
+  (%served (select %serve_ok %mapped %empty))
   ; ---- status code and method code ----
-  (%c_path (select %path_ok %c0 %c400))
+  (%c_hidden (select %hidden 404 %c0))
+  (%c_path (select %path_ok %c_hidden %c400))
   (%c_meth (select %method_ok %c_path %c405))
   (%code (select %line_ok %c_meth %c400))
   (%m_get (select %is_get %m1 %c0))

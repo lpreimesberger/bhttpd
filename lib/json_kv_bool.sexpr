@@ -1,0 +1,16 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_kv_bool: build one JSON object member with a boolean value:
+; "<esc(key)>":true or "<esc(key)>":false. Pure: str bool -> str.
+(program [] ((%k str) (%v bool)) -> (str)
+  (%quote (const str "\""))
+  (%colon (const str ":"))
+  (%ts (const str "true"))
+  (%fs (const str "false"))
+  (%ek (call @json_escape %k))
+  (%vs (if %v (then (results %ts)) (else (results %fs))))
+  (%q1 (prim str_concat %quote %ek))
+  (%q2 (prim str_concat %q1 %quote))
+  (%c1 (prim str_concat %q2 %colon))
+  (%out (prim str_concat %c1 %vs))
+  (results %out))

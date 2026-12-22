@@ -1,35 +1,40 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; serve_https(out, sch, fs, net, clk, host, port, max_reqs)
-;     -> (cap sched, cap fs_root, cap net, cap clock, bool ok, i64 err)
-;   Plain HTTP/1.1 static server, one task per connection. It makes a log channel and spawns
-;   log_writer, the only task that owns stdout, then runs serve_loop. Each connection
-;   gets its own task (worker_plain / worker_tls), which keeps it open for keep-alive requests.
-;   Needs --allow-sched at run time.
-;   Stops after max_reqs connections when max_reqs > 0, or serves forever when max_reqs == 0.
-;   The host reclaims stdout when log_writer returns it.
+; serve_https(out, sch, fs, net, clk, ks, slot, chain_path, host, port, max_reqs)
+;     -> (cap sched, cap fs_root, cap net, cap clock, cap keystore, bool ok, i64 err)
+;   TLS 1.3 static server, one task per connection. The PEM chain is read once at startup from
+;   chain_path (a path inside the fs root) and the TLS handshake uses a sealed P-384 key opened
+;   from the keystore slot (serve_loop_tls opens a fresh key per connection), instead of the host
+;   --tls-cert / --tls-key files. It makes a log channel and spawns log_writer, the only task that
+;   owns stdout, then runs serve_loop_tls. Each connection gets its own task (worker_tls), which
+;   keeps it open for keep-alive requests. Needs --allow-sched and a key slot at run time. Stops
+;   after max_reqs connections when max_reqs > 0, or serves forever when max_reqs == 0. The host
+;   reclaims stdout when log_writer returns it, and the keystore is returned to the caller.
 
-(program [io fs net crypto clock sched] ((%out (cap stdout)) (%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) bool i64)
+(program [io fs net crypto clock sched] ((%out (cap stdout)) (%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%ks (cap keystore)) (%slot str) (%chain_path str) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) (cap keystore) bool i64)
   (%f (const bool false))
+  (%limit (const i64 1048576))
+  (%chain_path_b (prim str_as_bytes %chain_path))
+  ((%fs0 %cok %chain) (call @read_file_all %fs %chain_path_b %limit))
   ((%sch1 %cres) (bedrock chan_new %sch))
-  ((%sch_o %fs_o %net_o %clk_o %ok_o %err_o)
+  ((%sch_o %fs_o %net_o %clk_o %ks_o %ok_o %err_o)
     (match %cres
       (arm 0 (%tx %rx)
         ((%sch2 %spres) (spawn @log_writer %sch1 %out %rx))
-        ((%sch_b %fs_b %net_b %clk_b %ok_b %err_b)
+        ((%sch_b %fs_b %net_b %clk_b %ks_b %ok_b %err_b)
           (match %spres
             (arm 0 ()
-              ((%sch3 %fs3 %net3 %clk3 %tx3 %ok3 %err3) (call @serve_loop_tls %sch2 %fs %net %clk %tx %host %port %max_reqs))
+              ((%sch3 %fs3 %net3 %clk3 %ks3 %tx3 %ok3 %err3) (call @serve_loop_tls %sch2 %fs0 %net %clk %ks %slot %chain %tx %host %port %max_reqs))
               ((%tcl3 %tcle3) (bedrock tx_close/2 %tx3))
-              (results %sch3 %fs3 %net3 %clk3 %ok3 %err3))
+              (results %sch3 %fs3 %net3 %clk3 %ks3 %ok3 %err3))
             (arm 1 (%ro %rrx %rerr)
               ((%soc %soe) (bedrock stream_close/2 %ro))
               ((%rcl %rcle) (bedrock rx_close/2 %rrx))
               ((%tcl %tcle) (bedrock tx_close/2 %tx))
-              (results %sch2 %fs %net %clk %f %rerr))))
-        (results %sch_b %fs_b %net_b %clk_b %ok_b %err_b))
+              (results %sch2 %fs0 %net %clk %ks %f %rerr))))
+        (results %sch_b %fs_b %net_b %clk_b %ks_b %ok_b %err_b))
       (arm 1 (%cerr)
         ((%soc2 %soe2) (bedrock stream_close/2 %out))
-        (results %sch1 %fs %net %clk %f %cerr))))
-  (results %sch_o %fs_o %net_o %clk_o %ok_o %err_o))
+        (results %sch1 %fs0 %net %clk %ks %f %cerr))))
+  (results %sch_o %fs_o %net_o %clk_o %ks_o %ok_o %err_o))

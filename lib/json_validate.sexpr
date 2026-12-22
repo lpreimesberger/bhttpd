@@ -1,0 +1,9 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_validate: strict RFC 8259 validation. true iff the whole input is one
+; valid JSON value (with optional surrounding whitespace). Pure: str -> bool.
+(program [] ((%s str)) -> (bool)
+  (%b (prim str_as_bytes %s))
+  (%n (prim bytes_len %b))
+  ((%ok %typ) (call @validate %b %n))
+  (results %ok))

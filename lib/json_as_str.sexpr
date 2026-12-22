@@ -1,0 +1,36 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_as_str: decode a JSON string literal (with quotes), unescaping \" \\
+; \/ \b \f \n \r \t and \uXXXX including UTF-16 surrogate pairs. Rejects
+; invalid escapes, lone surrogates, unescaped control bytes < 0x20 and
+; trailing content. Pure: str -> (bool, str).
+(program [] ((%val str)) -> (bool str)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%k34 (const i64 34))
+  (%empty (const str ""))
+  (%false (const bool false))
+  (%b (prim str_as_bytes %val))
+  (%n (prim bytes_len %b))
+  ((%okc %c) (prim bytes_at %b %zero))
+  (%is_q (prim eq %c %k34))
+  (%have (prim and %okc %is_q))
+  ((%r_ok %r_str)
+    (if %have
+      (then
+        ((%sok %send) (call @scan_string %b %zero %n))
+        (%send_eq_n (prim eq %send %n))
+        (%ok1 (prim and %sok %send_eq_n))
+        (%ibody (prim add %zero %one))
+        (%bodylen (prim sub %send %ibody))
+        (%bodylen2 (prim sub %bodylen %one))
+        ((%kok %kbody) (prim bytes_slice %b %ibody %bodylen2))
+        ((%uok %kbytes) (call @unescape %kbody %bodylen2))
+        ((%sok2 %sstr) (prim str_from_bytes %kbytes))
+        (%ok2 (prim and %ok1 %uok))
+        (%ok3 (prim and %ok2 %sok2))
+        (%rstr (if %ok3 (then (results %sstr)) (else (results %empty))))
+        (results %ok3 %rstr))
+      (else
+        (results %false %empty))))
+  (results %r_ok %r_str))

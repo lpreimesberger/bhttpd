@@ -1,0 +1,11 @@
+; acme_post_signed: build + sign a flattened ES384 JWS, POST it as application/jose+json,
+; and return the next Replay-Nonce, status, headers and body.
+(program [net crypto] ((%net (cap net)) (%key (cap key:ecdsa_p384)) (%prot str) (%pay str) (%url str) (%base str) (%host_hdr str) (%host_conn str) (%port i64)) -> ((cap net) (cap key:ecdsa_p384) bool str i64 bytes bytes i64)
+  (%m (const str "POST"))
+  (%ct (const str "User-Agent: bhttpd-renew/0.1\r\nContent-Type: application/jose+json\r\n"))
+  ((%key1 %sok %jws %serr) (call @acme/acme_jws_sign_es384 %key %prot %pay))
+  (%jws_b (prim str_as_bytes %jws))
+  ((%net1 %rok %st %h %b %e) (call @acme_http_req %net %m %url %base %host_hdr %host_conn %port %ct %jws_b))
+  ((%nok %nonce) (call @acme_nonce_of %h))
+  (%ok (prim and %sok (prim and %rok %nok)))
+  (results %net1 %key1 %ok %nonce %st %h %b %e))

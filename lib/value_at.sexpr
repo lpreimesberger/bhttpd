@@ -1,0 +1,77 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; value_at: classify and scan the start of a single JSON value at b[p].
+; Returns (ok, end, type): type 1=null 2=bool 3=number 4=string 5=array
+; 6=object. For scalars end is one past the value; for '{' / '[' the caller
+; handles the container state (end is meaningless there). Only the scanner
+; matching the leading byte runs. Pure helper: (bytes, i64, i64) -> (bool, i64, i64).
+(program [] ((%b bytes) (%p i64) (%n i64)) -> (bool i64 i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%two (const i64 2))
+  (%three (const i64 3))
+  (%four (const i64 4))
+  (%five (const i64 5))
+  (%six (const i64 6))
+  (%k34 (const i64 34))
+  (%k45 (const i64 45))
+  (%k48 (const i64 48))
+  (%k57 (const i64 57))
+  (%k110 (const i64 110))
+  (%k116 (const i64 116))
+  (%k102 (const i64 102))
+  (%k123 (const i64 123))
+  (%k91 (const i64 91))
+  (%true (const bool true))
+  (%false (const bool false))
+  ((%have %c) (prim bytes_at %b %p))
+  (%is_q (prim eq %c %k34))
+  (%is_ob (prim eq %c %k123))
+  (%is_ar (prim eq %c %k91))
+  (%c_lt48 (prim lt %c %k48))
+  (%c_ge48 (prim not %c_lt48))
+  (%lt58 (prim lt %k57 %c))
+  (%c_le57 (prim not %lt58))
+  (%is_digit (prim and %c_ge48 %c_le57))
+  (%is_minus (prim eq %c %k45))
+  (%is_num (prim or %is_digit %is_minus))
+  (%is_t (prim eq %c %k116))
+  (%is_f (prim eq %c %k102))
+  (%is_n (prim eq %c %k110))
+  (%is_lit (prim or %is_t %is_f))
+  (%is_lit2 (prim or %is_lit %is_n))
+  ((%o1 %e1 %t1)
+    (if %is_q
+      (then
+        ((%sok %send) (call @scan_string %b %p %n))
+        (results %sok %send %four))
+      (else
+        ((%o2 %e2 %t2)
+          (if %is_ob
+            (then
+              (results %true %zero %six))
+            (else
+              ((%o3 %e3 %t3)
+                (if %is_ar
+                  (then
+                    (results %true %zero %five))
+                  (else
+                    ((%o4 %e4 %t4)
+                      (if %is_lit2
+                        (then
+                          ((%lok %lend) (call @scan_literal %b %p %n))
+                          (%t (if %is_n (then (results %one)) (else (results %two))))
+                          (results %lok %lend %t))
+                        (else
+                          ((%o5 %e5 %t5)
+                            (if %is_num
+                              (then
+                                ((%nok %nend) (call @scan_number %b %p %n))
+                                (results %nok %nend %three))
+                              (else
+                                (results %false %zero %zero))))
+                          (results %o5 %e5 %t5))))
+                    (results %o4 %e4 %t4))))
+              (results %o3 %e3 %t3))))
+        (results %o2 %e2 %t2))))
+  (results %o1 %e1 %t1))

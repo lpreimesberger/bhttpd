@@ -25,4 +25,6 @@
   (%r1 (select %is400 %bad %r2))
   (%r0 (select %is304 %nm %r1))
   (%r00 (select %is200 %ok %r0))
-  (results %r00))
+  (%is301 (prim eq %code 301))
+  (%r000 (select %is301 "Moved Permanently" %r00))
+  (results %r000))

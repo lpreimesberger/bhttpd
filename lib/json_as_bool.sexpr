@@ -1,0 +1,21 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_as_bool: (true, true) for "true", (true, false) for "false", else
+; (false, false). Accepts optional surrounding whitespace. Pure: str -> (bool, bool).
+(program [] ((%val str)) -> (bool bool)
+  (%zero (const i64 0))
+  (%two (const i64 2))
+  (%k116 (const i64 116))
+  (%false (const bool false))
+  (%true (const bool true))
+  (%b (prim str_as_bytes %val))
+  (%n (prim bytes_len %b))
+  ((%ok %typ) (call @validate %b %n))
+  (%is_bool_t (prim eq %typ %two))
+  (%is_bool (prim and %ok %is_bool_t))
+  (%p (call @skip_ws %b %zero %n))
+  ((%okc %c) (prim bytes_at %b %p))
+  (%is_t (prim eq %c %k116))
+  (%is_true (prim and %is_bool %is_t))
+  (%res_val (if %is_true (then (results %true)) (else (results %false))))
+  (results %is_bool %res_val))

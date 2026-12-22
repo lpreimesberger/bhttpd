@@ -1,0 +1,10 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+; acme_order_done: should polling stop at this order status?
+(program [] ((%status str) (%want_cert bool)) -> (bool)
+  (%ready (const str "ready"))
+  (%valid (const str "valid"))
+  (%stop (prim or (prim str_eq %status %valid) (prim str_eq %status "invalid")))
+  (%ready_enough (prim and (prim not %want_cert) (prim str_eq %status %ready)))
+  (%done (prim or %stop %ready_enough))
+  (results %done))

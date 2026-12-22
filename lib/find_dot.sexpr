@@ -1,0 +1,25 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; find_dot: index of the first '.' byte in b[from..lim), or lim if none.
+; Pure helper: (bytes, i64, i64) -> i64.
+(program [] ((%b bytes) (%from i64) (%lim i64)) -> (i64)
+  (%k46 (const i64 46))
+  (%one (const i64 1))
+  (%false (const bool false))
+  ((%f_i %f_hit %f_b %f_lim)
+    (theta ((%i i64 %from) (%hit bool %false) (%b bytes %b) (%lim i64 %lim))
+      (%k46_t (const i64 46))
+      (%one (const i64 1))
+      ((%ok %c) (prim bytes_at %b %i))
+      (%inr (prim lt %i %lim))
+      (%eqc (prim eq %c %k46_t))
+      (%h0 (prim and %ok %eqc))
+      (%h (prim and %h0 %inr))
+      (%ni (prim add %i %one))
+      (%more (prim lt %ni %lim))
+      (%nh (prim not %h))
+      (%cont (prim and %nh %more))
+      (results %cont %ni %h %b %lim)))
+  (%pos (prim sub %f_i %one))
+  (%res (if %f_hit (then (results %pos)) (else (results %lim))))
+  (results %res))

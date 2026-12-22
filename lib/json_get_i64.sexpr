@@ -1,0 +1,10 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_get_i64: json_get + json_as_i64 composed. Pure: str str -> (bool, i64).
+(program [] ((%obj str) (%key str)) -> (bool i64)
+  (%zero (const i64 0))
+  ((%gok %raw) (call @json_get %obj %key))
+  ((%sok %v) (call @json_as_i64 %raw))
+  (%ok (prim and %gok %sok))
+  (%res (if %ok (then (results %v)) (else (results %zero))))
+  (results %ok %res))

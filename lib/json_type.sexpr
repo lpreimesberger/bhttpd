@@ -1,0 +1,9 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; json_type: validate and classify the root JSON value. 0=invalid, 1=null,
+; 2=bool, 3=number, 4=string, 5=array, 6=object. Pure: str -> i64.
+(program [] ((%s str)) -> (i64)
+  (%b (prim str_as_bytes %s))
+  (%n (prim bytes_len %b))
+  ((%ok %typ) (call @validate %b %n))
+  (results %typ))

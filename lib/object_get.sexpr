@@ -1,0 +1,75 @@
+; Copyright (c) 2026 Creative Artistic Technology Camp
+; SPDX-License-Identifier: MIT
+; object_get: first-match lookup of a decoded UTF-8 key in a validated JSON
+; object (bytes b[0..n)). Returns (found, vstart, vend) where [vstart, vend)
+; is the raw JSON value span, or (false, 0, 0). Handles escaped keys via
+; unescape. Pure helper: (bytes, i64, bytes, i64) -> (bool, i64, i64).
+(program [] ((%b bytes) (%n i64) (%key bytes) (%klen i64)) -> (bool i64 i64)
+  (%zero (const i64 0))
+  (%one (const i64 1))
+  (%two (const i64 2))
+  (%k44 (const i64 44))
+  (%k125 (const i64 125))
+  (%false (const bool false))
+  (%start (call @skip_ws %b %one %n))
+  ((%f_i %f_found %f_vs %f_ve %f_b %f_n %f_key %f_klen)
+    (theta ((%i i64 %start) (%found bool %false) (%vs i64 %zero) (%ve i64 %zero)
+            (%b bytes %b) (%n i64 %n) (%key bytes %key) (%klen i64 %klen))
+      (%zero_t (const i64 0))
+      (%one_t (const i64 1))
+      (%two_t (const i64 2))
+      (%k44_t (const i64 44))
+      (%k125_t (const i64 125))
+      (%false_t (const bool false))
+      (%true_t (const bool true))
+      ((%okc %c) (prim bytes_at %b %i))
+      (%is_cb (prim eq %c %k125_t))
+      (%more (prim lt %i %n))
+      (%nf (prim not %found))
+      (%go (prim and %more %nf))
+      ((%ni %nfound %nvs %nve)
+        (if %go
+          (then
+            ((%ni2 %nf2 %nv2 %nw2)
+              (if %is_cb
+                (then
+                  ; end of object without a match
+                  (results %n %false_t %zero_t %zero_t))
+                (else
+                  ; i at a string key
+                  ((%sok %send) (call @scan_string %b %i %n))
+                  (%ibody (prim add %i %one_t))
+                  (%bodylen (prim sub %send %ibody))
+                  (%bodylen2 (prim sub %bodylen %one_t))
+                  ((%kok %kbody) (prim bytes_slice %b %ibody %bodylen2))
+                  ((%uok %kbytes) (call @unescape %kbody %bodylen2))
+                  (%kmatch (prim bytes_eq %kbytes %key))
+                  (%j (call @skip_ws %b %send %n))
+                  (%jp1 (prim add %j %one_t))
+                  (%vstart (call @skip_ws %b %jp1 %n))
+                  ((%vok %vend) (call @skip_value %b %vstart %n))
+                  ((%ni3 %nf3 %nv3 %nw3)
+                    (if %kmatch
+                      (then
+                        (results %n %true_t %vstart %vend))
+                      (else
+                        ; advance to next key
+                        (%after (call @skip_ws %b %vend %n))
+                        ((%okca %ca) (prim bytes_at %b %after))
+                        (%is_c (prim eq %ca %k44_t))
+                        ((%ni4 %nf4 %nv4 %nw4)
+                          (if %is_c
+                            (then
+                              (%ap1 (prim add %after %one_t))
+                              (%nxt (call @skip_ws %b %ap1 %n))
+                              (results %nxt %false_t %zero_t %zero_t))
+                            (else
+                              (results %n %false_t %zero_t %zero_t))))
+                        (results %ni4 %nf4 %nv4 %nw4))))
+                  (results %ni3 %nf3 %nv3 %nw3))))
+            (results %ni2 %nf2 %nv2 %nw2))
+          (else
+            (results %i %found %vs %ve))))
+      (%cont (prim lt %ni %n))
+      (results %cont %ni %nfound %nvs %nve %b %n %key %klen)))
+  (results %f_found %f_vs %f_ve))
