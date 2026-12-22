@@ -1,0 +1,8 @@
+[Unit]
+Description=Get or renew the bhttpd certificate
+After=network-online.target bhttpd-http.service
+Wants=network-online.target bhttpd-http.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/bhttpd/renew.sh

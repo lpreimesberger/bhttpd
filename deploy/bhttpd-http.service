@@ -1,0 +1,20 @@
+[Unit]
+Description=bhttpd static server (HTTP: redirects to HTTPS, answers ACME http-01)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bhttpd
+EnvironmentFile=/etc/bhttpd/bhttpd.env
+ExecStart=/usr/local/lib/bhttpd/bhttpd-serve_http --fs-root ${SITE} 0.0.0.0 80 0 https://${DOMAIN}
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

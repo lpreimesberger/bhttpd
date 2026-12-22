@@ -11,12 +11,15 @@
     "format_log": "format_log",
     "reason_phrase": "reason_phrase",
     "serve_http": "serve_http",
-    "serve_https": "serve_https"
+    "serve_https": "serve_https",
+    "renew": "renew",
+    "test_http_redirect": "test_http_redirect",
+    "test_http_redirect_exempt": "test_http_redirect_exempt"
   },
   "targets": {
     "bhttpd": {
       "kind": "bundle",
-      "roots": ["serve_http", "serve_https"],
+      "roots": ["serve_http", "serve_https", "renew"],
       "out": "dist/bhttpd.bnr"
     }
   },
@@ -44,7 +47,29 @@
     { "name": "wrapper: sha256_hex abc", "root": "test_sha256_hex", "args": [], "expect_bool": true },
     { "name": "wrapper: if-none-match parse", "root": "test_if_none_match", "args": [], "expect_bool": true },
     { "name": "wrapper: http date and iso time", "root": "test_http_date", "args": [], "expect_bool": true },
-    { "name": "wrapper: gzip roundtrip and compressible types", "root": "test_gzip_roundtrip", "args": [], "expect_bool": true }
+    { "name": "wrapper: gzip roundtrip and compressible types", "root": "test_gzip_roundtrip", "args": [], "expect_bool": true },
+    { "name": "wrapper: acme authority", "root": "test_acme_authority", "args": [], "expect_bool": true },
+    { "name": "wrapper: acme url path", "root": "test_acme_url_path", "args": [], "expect_bool": true },
+    { "name": "wrapper: acme chain ok", "root": "test_acme_chain_ok", "args": [], "expect_bool": true },
+    { "name": "wrapper: http redirect", "root": "test_http_redirect", "args": [], "expect_bool": true },
+    { "name": "wrapper: http redirect exemptions", "root": "test_http_redirect_exempt", "args": [], "expect_bool": true },
+    { "name": "wrapper: acme order done", "root": "test_acme_order_done", "args": [], "expect_bool": true },
+    { "name": "wrapper: dir index", "root": "test_dir_index", "args": [], "expect_bool": true },
+    { "name": "wrapper: dotfile hidden", "root": "test_dotfile_hidden", "args": [], "expect_bool": true },
+    { "name": "wrapper: dotdir hidden", "root": "test_dotdir_hidden", "args": [], "expect_bool": true },
+    { "name": "wrapper: well known", "root": "test_well_known", "args": [], "expect_bool": true },
+    { "name": "wrapper: well known dotfile", "root": "test_well_known_dotfile", "args": [], "expect_bool": true },
+    { "name": "wrapper: dir redirect", "root": "test_dir_redirect", "args": [], "expect_bool": true },
+    { "name": "mime jpg", "root": "mime_for_path", "args": ["a/b.jpg"], "expect_str": "image/jpeg" },
+    { "name": "mime JPG", "root": "mime_for_path", "args": ["a/b.JPG"], "expect_str": "image/jpeg" },
+    { "name": "mime webp", "root": "mime_for_path", "args": ["a/b.webp"], "expect_str": "image/webp" },
+    { "name": "mime ico", "root": "mime_for_path", "args": ["a/b.ico"], "expect_str": "image/x-icon" },
+    { "name": "mime woff2", "root": "mime_for_path", "args": ["a/b.woff2"], "expect_str": "font/woff2" },
+    { "name": "mime xml", "root": "mime_for_path", "args": ["a/b.xml"], "expect_str": "application/xml; charset=utf-8" },
+    { "name": "mime pdf", "root": "mime_for_path", "args": ["a/b.pdf"], "expect_str": "application/pdf" },
+    { "name": "mime wasm", "root": "mime_for_path", "args": ["a/b.wasm"], "expect_str": "application/wasm" },
+    { "name": "mime mp4", "root": "mime_for_path", "args": ["a/b.mp4"], "expect_str": "video/mp4" },
+    { "name": "mime webmanifest", "root": "mime_for_path", "args": ["a/b.webmanifest"], "expect_str": "application/manifest+json" }
   ],
   "pkg-deps": [
     {
@@ -58,6 +83,48 @@
       "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-primitives-pure",
       "namespace": "prims",
       "indexes": ["https://lpreimesberger.github.io/binaric-primitives"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-acme-pure",
+      "namespace": "acme",
+      "indexes": ["https://lpreimesberger.github.io/binaric-acme"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-acme-crypto",
+      "namespace": "acme",
+      "indexes": ["https://lpreimesberger.github.io/binaric-acme"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-x509-pure",
+      "namespace": "x509",
+      "indexes": ["https://lpreimesberger.github.io/binaric-x509"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-x509-crypto",
+      "namespace": "x509",
+      "indexes": ["https://lpreimesberger.github.io/binaric-x509"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-http-wire-pure",
+      "namespace": "wire",
+      "indexes": ["https://lpreimesberger.github.io/binaric-http-wire"],
+      "catalog_trust": ["keys/catalog.bpub.json"],
+      "author_trust": ["keys/author.bpub.json"]
+    },
+    {
+      "package": "d330227ca04ca3303d74d0ba31b67f207725f0b8c671b6077db85fb6a218e023/binaric-http-client",
+      "namespace": "client",
+      "indexes": ["https://lpreimesberger.github.io/binaric-http-wire"],
       "catalog_trust": ["keys/catalog.bpub.json"],
       "author_trust": ["keys/author.bpub.json"]
     }

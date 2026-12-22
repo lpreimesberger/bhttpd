@@ -6,8 +6,9 @@ program itself. URL decoding and string helpers come from published Binaric
 packages, not from local reimplementations.
 
 - `serve_http`: plain HTTP/1.1 on `net_listen` / `conn_*`.
-- `serve_https`: the same loop with a TLS 1.3 handshake (`tls_accept`) and
-  `tls_read` / `tls_write`.
+- `serve_https`: the same loop with a TLS 1.3 handshake (`tls_accept_with_key`, sealed
+  P-384 key) and `tls_read` / `tls_write`.
+- `renew`: gets a certificate over ACME (RFC 8555, http-01). See [Certificates](#certificates-acme).
 
 Both serve `GET` and `HEAD` from a rooted directory (`--fs-root`), stream file
 bodies in 4096-byte chunks (so files larger than the 65535-byte `buf_new` cap
@@ -30,7 +31,7 @@ lib/
   tls_stream_file.sexpr    effects: TLS twin of plain_stream_file (tls_write)
   tls_send_file.sexpr      effects: TLS twin of plain_send_file
   handle_tls.sexpr         effects: TLS twin of handle_plain (tls_read / tls_write)
-  serve_https.sexpr        entry root: listen, accept, tls_accept, tls_close/2 + conn_close/2
+  serve_https.sexpr        entry root: listen, accept, tls_accept_with_key (sealed P-384 key + PEM chain)
 test/
   test_*.sexpr             bool wrappers over parse_request / mime_for_path, run by project test
 keys/
@@ -38,25 +39,27 @@ keys/
   catalog.bpub.json        trusted catalog key (ML-DSA-87 public key only)
 ```
 
-Public roots (`binaric.json` → `roots`): `serve_http`, `serve_https`,
+Public roots (`binaric.json` → `roots`): `serve_http`, `serve_https`, `renew`,
 `parse_request`, `mime_for_path`, `format_head`, `format_log`, `reason_phrase`.
-The bundle target `bhttpd` exports `serve_http` and `serve_https`.
+The bundle target `bhttpd` exports `serve_http`, `serve_https` and `renew`.
 
 ### Path safety
 
 `parse_request` rejects with `400`: a missing or malformed request line, a
 version other than `HTTP/1.x`, a target that does not start with `/`, an
 undecodable percent escape or invalid UTF-8, a NUL byte, a backslash, or a
-`..` segment. Other methods get `405`. `/` maps to `index.html`, the query
-string is stripped before decoding, and `+` is kept as a literal plus (this is
-path decoding, not form decoding). `fs_open` and `fs_stat` add their own
+`..` segment. Other methods get `405`. Names starting with `.` are answered `404`,
+except the `.well-known` tree. A path ending in `/` serves that directory's
+`index.html`, and a directory requested without the `/` gets a `301` to it (the
+query string is not carried over). The query string is stripped before decoding, and
+`+` is kept as a literal plus (this is path decoding, not form decoding). `fs_open` and `fs_stat` add their own
 rooted, symlink-free confinement on top.
 
 ### Ordering note for TLS
 
 Capability chains with no data dependency between them are unordered. In
 `serve_https`, `conn_close/2` depends only on the conn returned by
-`tls_accept`, so without an ordering barrier it can run while the TLS session
+`tls_accept_with_key`, so without an ordering barrier it can run while the TLS session
 is still live, and the session then dies with `EPIPE`. The conn close is
 therefore ordered after `tls_close/2` with `seq`:
 
@@ -83,6 +86,8 @@ binaric project import-dir lib
 binaric project import-dir test
 binaric project check
 binaric project test
+# parses a certificate, which needs more fuel than `project test` allows (`just test` runs both)
+binaric store run test_acme_chain_accepts --fuel unlimited
 binaric project build --all                     # -> dist/bhttpd.bnr
 binaric project sbom -o dist/bhttpd.cdx.json
 ```
@@ -93,26 +98,33 @@ Create a test cert and a document root (the commands below use `/tmp/bhttpd-test
 
 ```sh
 mkdir -p /tmp/bhttpd-test/www && cd /tmp/bhttpd-test
-openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 30 \
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out key.pem
+openssl req -new -x509 -key key.pem -out cert.pem -days 30 \
   -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+# the 48-byte P-384 scalar, for the sealed --key-slot (the cert's leaf pubkey must match it)
+openssl ec -in key.pem -noout -text | sed -n '/priv:/,/pub:/p' | grep -vE 'priv:|pub:' | tr -d ' :\n' | xxd -r -p > key.bin
+cp cert.pem www/chain.pem    # serve_https reads the chain from inside the web root
 printf '<html>hi</html>\n' > www/index.html
 printf 'hello\n' > "www/hello world.txt"
 head -c 131072 /dev/urandom > www/large.bin
 ```
 
-Plain HTTP, 7 requests then exit:
+Plain HTTP, 7 requests then exit (the last argument is `""` to serve files, or `https://host`
+to redirect everything except ACME challenges there):
 
 ```sh
 binaric run dist/bhttpd.bnr --root serve_http --allow-net any --allow-crypto --allow-sched \
-  --fs-root /tmp/bhttpd-test/www 127.0.0.1 8080 7
+  --fs-root /tmp/bhttpd-test/www 127.0.0.1 8080 7 ""
 ```
 
-HTTPS, 7 requests then exit:
+HTTPS, 7 requests then exit (the TLS handshake uses the sealed P-384 key from the
+`--key-slot`, and the PEM chain is read once at startup from a path inside the web root;
+`--tls-cert`/`--tls-key` are not used). The arguments are slot, chain path, host, port, budget:
 
 ```sh
 binaric run dist/bhttpd.bnr --root serve_https --allow-net any --allow-crypto --allow-sched \
-  --tls-cert /tmp/bhttpd-test/cert.pem --tls-key /tmp/bhttpd-test/key.pem \
-  --fs-root /tmp/bhttpd-test/www 127.0.0.1 8443 7
+  --key-slot demo=file:///tmp/bhttpd-test/key.bin \
+  --fs-root /tmp/bhttpd-test/www demo chain.pem 127.0.0.1 8443 7
 ```
 
 The last argument is the request budget. `0` serves forever (see the fuel
@@ -128,13 +140,65 @@ timeout. `docs/PROPOSAL_conn_timeouts.md` is the runtime proposal this uses.
 curl --cacert /tmp/bhttpd-test/cert.pem "https://localhost:8443/hello%20world.txt"
 ```
 
+## Certificates (ACME)
+
+`renew` creates or reuses an ACME account, proves control of each name with http-01, and
+writes the issued chain into the web root. The account and leaf keys are P-384 scalars in
+key slots (48 bytes, made as for `key.bin` above). Keep them outside the web root.
+
+While `renew` runs, `serve_http` must be serving the same web root where the ACME server
+looks (port 80 for Let's Encrypt). Arguments are account slot, leaf slot, names (comma-separated, the first is the CN), email (may be empty),
+chain path, ACME host, ACME port, directory path. This is Let's Encrypt **staging**:
+
+```sh
+binaric run dist/bhttpd.bnr --root renew --allow-net any --allow-crypto --allow-sched \
+  --fuel unlimited --key-slot acct=file:///etc/bhttpd/acct.bin \
+  --key-slot leaf=file:///etc/bhttpd/leaf.bin --fs-root /srv/www \
+  acct leaf example.org admin@example.org chain.pem \
+  acme-staging-v02.api.letsencrypt.org 443 /directory
+```
+
+The chain file is replaced only when the certificate download succeeds. Restart
+`serve_https` afterwards, since it reads the chain at startup. A failed run prints
+`false` as its `ok` result, so check that rather than assuming the exit status says so.
+
+For local testing, run [Pebble](https://github.com/letsencrypt/pebble) with
+`--add-host acme.test:host-gateway`, serve the web root on `0.0.0.0:5002`, and pass
+`--tls-ca pebble.minica.pem` with `acme.test ... localhost 14000 /dir`.
+
+## Deploy
+
+For an x86-64 server with systemd and glibc 2.39 or newer (Ubuntu 24.04, Debian 13),
+reachable on ports 80 and 443 at your domain. The server needs `openssl` but not `binaric`.
+
+```sh
+just deploy root@your-server     # builds, copies dist/deploy/, runs install.sh
+# first time: edit /etc/bhttpd/bhttpd.env on the server, then run the same command again
+```
+
+Put other names for the same site (such as `www.`) in `ALIASES`; they go on the same
+certificate. Plain HTTP redirects to `https://DOMAIN`, keeping the path and query, except
+ACME challenges.
+
+It serves `SITE` (default `/var/www/html`). `bhttpd-renew.timer` checks the certificate
+daily, renews it under 30 days, and restarts the HTTPS server. Start with Let's Encrypt
+staging, check `journalctl -u bhttpd-renew`, then set
+`ACME_HOST=acme-v02.api.letsencrypt.org` and run `systemctl start bhttpd-renew`.
+Stop any other server on ports 80 and 443 first. The services need to read the site,
+so its files must be readable by everyone.
+
 ## Verified
 
-- `binaric project test`: 24/24 pass (15 unit checks, 9 `test/` wrappers).
+- `renew` against Pebble: issuance, a failed validation leaving the old chain untouched,
+  and issuance with Pebble's random validation delay. `serve_https` served the issued
+  chain and curl verified it. Two names on one certificate, and reused authorizations.
+- Deployed to a real server with a Let's Encrypt certificate (2026-12-22).
+
+- `binaric project test`: 46/46 pass, plus `test_acme_chain_accepts`.
 - Plain HTTP: GET and HEAD on `index.html`, `hello world.txt` (`%20`), and
   `large.bin` (131072 bytes, byte-identical), plus 404, 405, and the raw `..`
   traversal 400.
-- HTTPS (self-signed and CA-signed certs): the same requests through curl and
+- HTTPS with `--tls-cert`, before the move to key slots (self-signed and CA-signed certs): the same requests through curl and
   openssl, with bodies byte-identical.
 
 ## Caching and validators
@@ -172,10 +236,10 @@ Each request logs `<UTC time> <ip:port> METHOD TARGET STATUS`, for example
 - Forever mode (`max_reqs = 0`) needs `--fuel unlimited` on the run command.
   Without it the server stops with `VM execution ran out of fuel` after about
   50 requests. With it, 300 of 300 requests were served.
-- One `conn_read` of up to 4096 bytes per connection. Request heads that span
-  more than one read are not handled, and there is no keep-alive. Every
-  response has `Connection: close`.
-- Directories are not indexed, and `/dir/` is a 404.
+- One `conn_read` of up to 4096 bytes per request. Request heads that span more than
+  one read are not handled, and there is no pipelining.
+- No directory listings or virtual hosts, and no HSTS header.
+- The `Content-Security-Policy` allows only same-origin content and no inline scripts.
 - `HEAD` sends headers only. `GET` streams the body in 4096-byte reads.
 - Self-signed certs work with curl and openssl. Binaric's own TLS client
   (webpki) rejects a self-signed leaf as its own trust anchor (`EPROTO`, 71),

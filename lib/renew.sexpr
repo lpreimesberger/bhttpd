@@ -1,10 +1,11 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; renew(ks, fs, net, mono, acct_slot, leaf_slot, domain, email, chain_path, acme_host, acme_port, dir_path)
+; renew(ks, fs, net, mono, acct_slot, leaf_slot, domains, email, chain_path, acme_host, acme_port, dir_path)
 ;     -> (cap keystore, cap fs_root, cap net, cap mono, bool ok, i64 err, str log)
 ;   Runs a full RFC 8555 issuance against an ACME server (default Pebble). The account and leaf
-;   keys are opened from keystore slots (sealed), the http-01 challenge key authorization is
+;   keys are opened from keystore slots (sealed). domains is "name[,name...]", the first being the
+;   CN; for each name the http-01 challenge key authorization is
 ;   written to .well-known/acme-challenge/<token> in the fs root (served by an http-01 responder
 ;   such as serve_http), and the issued PEM chain replaces chain_path only if the download
 ;   succeeded. Returns the SAN and
@@ -26,11 +27,11 @@
   (%k_fin (const str "finalize"))
   (%k_cert (const str "certificate"))
   (%k_authz (const str "authorizations"))
-  (%pay_chal (const str "{}"))
   (%max_poll (const i64 40))
   (%https (const str "https://"))
   (%host_hdr (call @acme_authority %acme_host %acme_port))
   (%wait_ready (const bool false))
+  ((%cn %cn_rest %cn_many) (call @prims/cut %domain ","))
   (%wait_cert (const bool true))
   (%b1 (prim str_concat %https %host_hdr))
   (%dir_url (prim str_concat %b1 %dir_path))
@@ -70,35 +71,25 @@
               ((%obok %obody) (prim str_from_bytes %ob))
               ((%furlok %fin_url) (call @json_get_str %obody %k_fin))
 
-              ; --- authorization[0] ---
+              ; --- every authorization, one per name ---
               ((%azok %authz_arr) (call @json_get %obody %k_authz))
               ((%azlen_ok %azlen) (call @json_array_len %authz_arr))
-              ((%az0ok %authz_raw) (call @json_array_get %authz_arr %zero))
-              ((%azsok %authz_url) (call @json_as_str %authz_raw))
-
-              ; --- POST-as-GET authorization ---
-              (%prot_authz (call @acme/acme_jws_protected_kid %nonce3 %authz_url %kid))
-              ((%net5 %ak3 %azreq_ok %nonce4 %azst %azh %azb %aze) (call @acme_post_signed %net4 %ak2 %prot_authz %empty_s %authz_url %b1 %host_hdr %acme_host %acme_port))
-              ((%azbok %azbody) (prim str_from_bytes %azb))
-
-              ; --- find http-01 challenge + key auth ---
-              ((%c_ok %chall_url %token) (call @acme_find_http01 %azbody))
               ((%thok %thumb) (call @acme/acme_jwk_thumbprint_p384 %apk))
-              ((%kaok %keyauth) (call @acme/acme_http01_key_auth %token %thumb))
-
-              ; --- write challenge file, then order it before the trigger ---
-              ((%fs1 %wcok %wcerr) (call @acme_write_challenge %fs %token %keyauth))
-              ((%fs1b %net5b %ak3b) (seq %fs1 %net5 %ak3))
-
-              ; --- trigger challenge ---
-              (%prot_chal (call @acme/acme_jws_protected_kid %nonce4 %chall_url %kid))
-              ((%net6 %ak4 %ch_ok %nonce5 %chst %chh %chb %che) (call @acme_post_signed %net5b %ak3b %prot_chal %pay_chal %chall_url %b1 %host_hdr %acme_host %acme_port))
+              ((%net6 %ak4 %fs1b %nonce5 %az_ok %keyauth %az_n)
+                (theta ((%l_net (cap net) %net4) (%l_ak (cap key:ecdsa_p384) %ak2) (%l_fs (cap fs_root) %fs) (%l_nonce str %nonce3) (%l_ok bool %azlen_ok) (%l_ka str %empty_s) (%l_i i64 %zero))
+                  ((%gok %authz_raw) (call @json_array_get %authz_arr %l_i))
+                  ((%uok %authz_url) (call @json_as_str %authz_raw))
+                  ((%net_n %ak_n %fs_n %one_ok %nonce_n %ka_n) (call @acme_authorize %l_net %l_ak %l_fs %authz_url %thumb %kid %l_nonce %b1 %host_hdr %acme_host %acme_port))
+                  (%ok_n (prim and %l_ok (prim and %gok (prim and %uok %one_ok))))
+                  (%i_n (prim add %l_i 1))
+                  (%more (prim lt %i_n %azlen))
+                  (results %more %net_n %ak_n %fs_n %nonce_n %ok_n %ka_n %i_n)))
 
               ; --- poll order until ready/valid ---
               ((%net7 %ak5 %mono1 %pokk %nonce6 %ostatus %obody2 %poerr) (call @acme_poll_order %net6 %ak4 %order_url %kid %nonce5 %max_poll %b1 %host_hdr %acme_host %acme_port %mono %wait_ready))
 
               ; --- finalize ---
-              ((%lk1 %csrok %csr %cserr) (call @x509/x509_csr_create_p384 %lk %lpk %domain %domain))
+              ((%lk1 %csrok %csr %cserr) (call @x509/x509_csr_create_p384 %lk %lpk %cn %domain))
               (%pay_fin (call @acme/acme_finalize_payload %csr))
               (%prot_fin (call @acme/acme_jws_protected_kid %nonce6 %fin_url %kid))
               ((%net8 %ak6 %fok %nonce7 %fst %fh %fb %fe) (call @acme_post_signed %net7 %ak5 %prot_fin %pay_fin %fin_url %b1 %host_hdr %acme_host %acme_port))
@@ -126,8 +117,8 @@
               ; --- overall ok ---
               (%ok_a (prim and %dir_good %hok))
               (%ok_b (prim and %n1ok %aok))
-              (%ok_c (prim and %ook %azreq_ok))
-              (%ok_d (prim and %c_ok %ch_ok))
+              (%ok_c (prim and %ook %az_ok))
+              (%ok_d (prim and %thok %azok))
               (%ok_e (prim and %pokk %csrok))
               (%ok_f (prim and %fok %pokk2))
               (%ok_g (prim and %cok %wfok))

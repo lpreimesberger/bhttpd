@@ -7,3 +7,5 @@ target/binaric/
 dist/
 *.bkey.json
 demo/tls/
+demo/www/demo-chain.pem
+.binaric/debug/

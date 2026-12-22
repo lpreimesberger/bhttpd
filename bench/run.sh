@@ -62,7 +62,7 @@ echo "== nginx"
 run_server nginx "$NGINX_URL"
 
 echo "== native bhttpd"
-BINARIC_FS_ROOT="$ROOT" dist/bhttpd-serve_http 127.0.0.1 "$PORT_NATIVE" 0 > /dev/null 2>&1 &
+BINARIC_FS_ROOT="$ROOT" dist/bhttpd-serve_http 127.0.0.1 "$PORT_NATIVE" 0 "" > /dev/null 2>&1 &
 NATIVE_PID=$!
 run_server native_bhttpd "$NATIVE_URL" || true
 kill "$NATIVE_PID" 2>/dev/null || true
@@ -70,7 +70,7 @@ wait "$NATIVE_PID" 2>/dev/null || true
 
 echo "== bhttpd bundle (Binaric runtime)"
 binaric run dist/bhttpd.bnr --root serve_http --allow-net any --allow-crypto --allow-sched \
-    --fs-root "$ROOT" --fuel unlimited 127.0.0.1 "$PORT_BUNDLE" 0 > /dev/null 2>&1 &
+    --fs-root "$ROOT" --fuel unlimited 127.0.0.1 "$PORT_BUNDLE" 0 "" > /dev/null 2>&1 &
 BUNDLE_PID=$!
 run_server bundle_bhttpd "$BUNDLE_URL" || true
 kill "$BUNDLE_PID" 2>/dev/null || true

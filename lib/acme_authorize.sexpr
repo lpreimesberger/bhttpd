@@ -1,0 +1,28 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; acme_authorize(net, key, fs, authz_url, thumb, kid, nonce, base_url, host_hdr, host, port)
+;     -> (cap net, cap key, cap fs_root, bool ok, str nonce, str keyauth)
+;   Handles one authorization of an order: fetches it and, unless the server already holds it
+;   valid (reuse), writes the http-01 key authorization and triggers the challenge.
+(program [net crypto fs] ((%net (cap net)) (%ak (cap key:ecdsa_p384)) (%fs (cap fs_root)) (%authz_url str) (%thumb str) (%kid str) (%nonce str) (%base str) (%host_hdr str) (%host str) (%port i64)) -> ((cap net) (cap key:ecdsa_p384) (cap fs_root) bool str str)
+  (%prot_authz (call @acme/acme_jws_protected_kid %nonce %authz_url %kid))
+  ((%net1 %ak1 %azreq_ok %nonce1 %azst %azh %azb %aze) (call @acme_post_signed %net %ak %prot_authz "" %authz_url %base %host_hdr %host %port))
+  ((%azbok %azbody) (prim str_from_bytes %azb))
+  ((%sok %status) (call @json_get_str %azbody "status"))
+  (%reused (prim str_eq %status "valid"))
+  ((%net_o %ak_o %fs_o %ok_o %nonce_o %ka_o)
+    (if %reused
+      (then
+        (results %net1 %ak1 %fs %azreq_ok %nonce1 ""))
+      (else
+        ((%c_ok %chall_url %token) (call @acme_find_http01 %azbody))
+        ((%kaok %keyauth) (call @acme/acme_http01_key_auth %token %thumb))
+        ((%fs1 %wcok %wcerr) (call @acme_write_challenge %fs %token %keyauth))
+        ; the file must be in place before the server is asked to fetch it
+        ((%fs2 %net2 %ak2) (seq %fs1 %net1 %ak1))
+        (%prot_chal (call @acme/acme_jws_protected_kid %nonce1 %chall_url %kid))
+        ((%net3 %ak3 %ch_ok %nonce2 %chst %chh %chb %che) (call @acme_post_signed %net2 %ak2 %prot_chal "{}" %chall_url %base %host_hdr %host %port))
+        (%ok (prim and %azreq_ok (prim and %c_ok (prim and %wcok %ch_ok))))
+        (results %net3 %ak3 %fs2 %ok %nonce2 %keyauth))))
+  (results %net_o %ak_o %fs_o %ok_o %nonce_o %ka_o))
