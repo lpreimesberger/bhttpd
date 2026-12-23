@@ -99,6 +99,18 @@ deploy host: package
     scp dist/deploy/* {{host}}:/root/bhttpd-deploy/
     ssh {{host}} /root/bhttpd-deploy/install.sh
 
+# Refresh the generated parts of the landing page in site/ from a signed bundle and a Topos release.
+site-build signed_bundle topos_tarball:
+    python3 tools/build_site.py {{signed_bundle}} {{topos_tarball}}
+
+# Serve the landing page locally with the native HTTP program (Ctrl-C to stop).
+site port=http_port: native
+    BINARIC_FS_ROOT="{{justfile_directory()}}/site" "{{justfile_directory()}}/dist/bhttpd-serve_http" 127.0.0.1 {{port}} 0 ""
+
+# Copy the landing page to a server's web root. Live at once; other files there are kept.
+site-deploy host:
+    tar -C site --mode=a+rX -cz $(ls site) | ssh {{host}} 'tar -xz --no-same-owner -C /var/www/html'
+
 # Serve the demo with the native HTTP program (Ctrl-C to stop). Folder comes from BINARIC_FS_ROOT.
 demo-native port=http_port: native
     @echo "serving {{demo_root}} natively at http://127.0.0.1:{{port}}/ (Ctrl-C to stop)"
