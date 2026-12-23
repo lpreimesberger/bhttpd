@@ -171,8 +171,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          x86="artifacts/bhttpd-x86_64-unknown-linux-gnu/dist"
-          arm="artifacts/bhttpd-aarch64-unknown-linux-gnu/dist"
+          x86="artifacts/bhttpd-x86_64-unknown-linux-gnu"
+          arm="artifacts/bhttpd-aarch64-unknown-linux-gnu"
           mkdir -p release
           # Signed bundle + SBOM come from the x86_64 leg (identical on both legs).
           cp "$x86/bhttpd.bnr" "release/bhttpd-${VERSION}.bnr"
