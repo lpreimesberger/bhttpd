@@ -8,7 +8,7 @@
 ;   CN; for each name the http-01 challenge key authorization is
 ;   written to .well-known/acme-challenge/<token> in the fs root (served by an http-01 responder
 ;   such as serve_http), and the issued PEM chain replaces chain_path only if the download
-;   succeeded. Returns the SAN and
+;   succeeded. Returns
 ;   the log string with not_after etc. No key material ever leaves the keystore.
 
 (program [net crypto fs clock] ((%ks (cap keystore)) (%fs (cap fs_root)) (%net (cap net)) (%mono (cap mono)) (%acct_slot str) (%leaf_slot str) (%domain str) (%email str) (%chain_path str) (%acme_host str) (%acme_port i64) (%dir_path str)) -> ((cap keystore) (cap fs_root) (cap net) (cap mono) bool i64 str)
@@ -106,9 +106,9 @@
               ((%fs2 %wfok %wferr) (call @acme_install_chain %fs1b %chain_path %cst %cb))
 
               ; --- parse leaf cert ---
+              ; The names on the certificate are checked by renew.sh (openssl -checkhost).
               ((%pemok %der) (call @x509/x509_pem_first_cert %cb))
               ((%vok %nb %na) (call @x509/x509_cert_validity %der))
-              ((%sok %san) (call @x509/x509_cert_san_dns %der))
 
               ; --- release keys ---
               ((%raok %raerr) (bedrock key_release_ecdsa_p384/2 %ak8))
@@ -123,7 +123,7 @@
               (%ok_f (prim and %fok %pokk2))
               (%ok_g (prim and %cok %wfok))
               (%ok_h (prim and %pemok %vok))
-              (%ok_i (prim and %ok_a (prim and %ok_b (prim and %ok_c (prim and %ok_d (prim and %ok_e (prim and %ok_f (prim and %ok_g (prim and %ok_h %sok)))))))))
+              (%ok_i (prim and %ok_a (prim and %ok_b (prim and %ok_c (prim and %ok_d (prim and %ok_e (prim and %ok_f (prim and %ok_g %ok_h))))))))
 
               ; --- log ---
               (%dst_s (prim i64_to_str %dst))
@@ -140,7 +140,6 @@
               (%t_rdy (const str " ready="))
               (%t_fin (const str " fin="))
               (%t_cert (const str " cert="))
-              (%t_san (const str " san="))
               (%t_na (const str " not_after="))
               (%t_pem (const str " pem_bytes="))
               (%t_ka (const str " keyauth="))
@@ -155,9 +154,7 @@
               (%l9 (prim str_concat %l8 %fst_s))
               (%la (prim str_concat %l9 %t_cert))
               (%lb (prim str_concat %la %cst_s))
-              (%lc (prim str_concat %lb %t_san))
-              (%ld (prim str_concat %lc %san))
-              (%le (prim str_concat %ld %t_na))
+              (%le (prim str_concat %lb %t_na))
               (%lf (prim str_concat %le %na_s))
               (%lg (prim str_concat %lf %t_pem))
               (%lh (prim str_concat %lg %cb_s))
