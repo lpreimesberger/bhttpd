@@ -28,7 +28,7 @@ concurrency:
 
 env:
   # Binaric compiler release to build with (tag in lpreimesberger/Binaric).
-  BINARIC_VERSION: "0.1+14"
+  BINARIC_VERSION: "0.1+21"
 
 jobs:
   build:
