@@ -62,7 +62,7 @@ fieldset input:focus-visible+span{outline:3px solid var(--sodium);outline-offset
 .answer{margin-top:1rem;min-height:3.2em;max-width:40rem;font-size:1.15rem}
 .find{margin-top:.8rem;display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center}
 
-.ideas,.packages,.start{padding:clamp(4rem,9vw,8rem) var(--gut)}
+.ideas,.packages,.models,.start{padding:clamp(4rem,9vw,8rem) var(--gut)}
 .ideas{background:var(--deep)}
 .ideas article{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:1.5rem clamp(2rem,6vw,6rem);align-items:start;margin-top:clamp(3rem,6vw,5.5rem)}
 .ideas article p{margin-top:.9rem;max-width:34rem;color:#cfe3e2}
@@ -98,6 +98,20 @@ summary:hover{color:var(--sodium)}
 details ul{list-style:none;margin:.4rem 0 0;padding:0;display:flex;flex-wrap:wrap;gap:.35rem .9rem;font-size:1rem}
 details a{text-decoration-thickness:1px;overflow-wrap:anywhere}
 
+.models{background:var(--deep)}
+.cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:2.5rem clamp(2rem,6vw,6rem);margin-top:2rem}
+.cols>div>p{max-width:36rem}
+.weights{list-style:none;margin:2rem 0 0;padding:0;display:grid;gap:1.5rem}
+.weights p{margin-top:.25rem;max-width:34rem;color:#cfe3e2}
+.scores tbody th{color:inherit;white-space:nowrap}
+.scores .us th{color:var(--sodium);font-weight:650}
+.scores td{padding-block:1rem}
+.score{display:inline-block;min-width:4.6rem;text-align:right}
+/* 25 windows, the first --n of them lit */
+.lights{display:inline-block;vertical-align:-.3em;width:18.75rem;height:1.5em;margin-right:1rem;
+  background:linear-gradient(90deg,currentColor calc(var(--n)*4%),#12333d 0);
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 .5rem,transparent 0 .75rem);mask:repeating-linear-gradient(90deg,#000 0 .5rem,transparent 0 .75rem)}
+
 .start{background:var(--steel)}
 .start ol{margin:3rem 0 0;padding:0;list-style:none;counter-reset:s;display:grid;gap:2.6rem;max-width:62rem}
 .start li{counter-increment:s;display:grid;grid-template-columns:3.4rem minmax(0,1fr)}
@@ -113,9 +127,16 @@ footer ul{display:flex;flex-wrap:wrap;gap:.4rem 1.6rem;list-style:none;margin:0;
   .pitch{position:relative;top:0;width:auto;padding:6.5rem var(--gut) 0;left:0}
   .hero{background:radial-gradient(34rem 13rem at 70% 39rem,rgba(255,138,52,.55),rgba(236,74,84,.26) 45%,transparent 74%),linear-gradient(#042029,#0a3a45 34rem,#04202a 60rem)}
   #city{height:clamp(20rem,78vw,38rem)}
-  .console,.ideas article{grid-template-columns:minmax(0,1fr)}
+  .console,.ideas article,.cols{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:40rem){
+  .scores tr{display:grid;gap:.4rem;border-bottom:1px solid var(--line);padding:.8rem 0}
+  .scores thead{display:none}
+  .scores th,.scores td{border:0;padding:0;text-align:left}
+  .lights{width:15.625rem;-webkit-mask:repeating-linear-gradient(90deg,#000 0 .4rem,transparent 0 .625rem);mask:repeating-linear-gradient(90deg,#000 0 .4rem,transparent 0 .625rem)}
 }
 @media (max-width:30rem){
+  .top .wide{display:none}
   .top nav{font-size:.95rem;gap:.9rem}
   .start li{grid-template-columns:minmax(0,1fr)}
   .start li>*,.start li::before{grid-column:1;grid-row:auto}

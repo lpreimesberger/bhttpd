@@ -17,7 +17,8 @@
   <a class="mark" href="/">Binaric</a>
   <nav aria-label="Main">
     <a href="#packages">Packages</a>
-    <a href="#start">Get started</a>
+    <a href="#models">Models</a>
+    <a href="#start" class="wide">Get started</a>
     <a href="https://github.com/lpreimesberger/Binaric">GitHub</a>
   </nav>
 </header>
@@ -273,6 +274,33 @@ the original binding</samp></pre>
   <p id="none" hidden>No package matches that. Try a shorter word, or <a href="https://thatcatcamp.github.io/binaric-directory/">search the full directory</a> by type and effect.</p>
 </section>
 
+<section class="models" id="models" aria-labelledby="models-title">
+  <h2 id="models-title">Models that already speak Binaric</h2>
+  <div class="cols">
+    <div>
+      <p>Off the shelf, Qwen2.5-Coder can barely write Binaric. We fine-tuned it on 9,020 examples that the compiler checked. The weights and the training data are open, and the small versions run on one consumer graphics card.</p>
+      <ul class="weights">
+        <li><h3><a href="https://huggingface.co/CATCamp/binaric-qwen2.5-coder-gguf">Run it on your machine</a></h3><p>7B and 14B in GGUF format for llama.cpp and Ollama, from 4.4 GB. Includes a grammar file that keeps output in Binaric syntax.</p></li>
+        <li><h3><a href="https://huggingface.co/CATCamp/binaric-qwen2.5-coder-14b-v3-lora">14B adapter</a></h3><p>The best scores. A LoRA for Qwen2.5-Coder-14B-Instruct.</p></li>
+        <li><h3><a href="https://huggingface.co/CATCamp/binaric-qwen2.5-coder-7b-v3-lora">7B adapter</a></h3><p>Half the size, one task behind. A LoRA for Qwen2.5-Coder-7B-Instruct.</p></li>
+        <li><h3><a href="https://huggingface.co/datasets/CATCamp/binaric-rvsdg-sft-v3">Training data</a></h3><p>All 9,020 examples of writing, explaining, auditing and repairing programs.</p></li>
+      </ul>
+    </div>
+    <figure>
+      <table class="scores">
+        <thead><tr><th scope="col">Model</th><th scope="col">Tasks solved</th></tr></thead>
+        <tbody>
+          <tr class="us"><th scope="row">14B, fine-tuned</th><td><span class="lights" style="--n:23"></span><span class="score">23 of 25</span></td></tr>
+          <tr><th scope="row">14B, original</th><td><span class="lights" style="--n:7"></span><span class="score">7 of 25</span></td></tr>
+          <tr class="us"><th scope="row">7B, fine-tuned</th><td><span class="lights" style="--n:22"></span><span class="score">22 of 25</span></td></tr>
+          <tr><th scope="row">7B, original</th><td><span class="lights" style="--n:4"></span><span class="score">4 of 25</span></td></tr>
+        </tbody>
+      </table>
+      <figcaption>Each window is one of 25 tasks kept out of training, solved if the program compiles and passes its tests. Full-precision models, given a language reference card and up to two retries after compiler errors. <a href="https://huggingface.co/CATCamp/binaric-qwen2.5-coder-gguf#benchmark-25-held-out-tasks-0-leakage">All results</a>, including the smaller local versions.</figcaption>
+    </figure>
+  </div>
+</section>
+
 <section class="start" id="start" aria-labelledby="start-title">
   <h2 id="start-title">Run your first graph</h2>
   <ol>
@@ -308,6 +336,7 @@ tar xzf binaric-x86_64-unknown-linux-gnu.tar.gz</code></pre>
     <li><a href="https://github.com/lpreimesberger/Binaric/blob/main/Manifesto.md">Manifesto</a></li>
     <li><a href="https://thatcatcamp.github.io/binaric-directory/">Package directory</a></li>
     <li><a href="https://github.com/lpreimesberger/topos">Topos</a></li>
+    <li><a href="https://huggingface.co/CATCamp">Hugging Face</a></li>
   </ul>
 </footer>
 </body>
