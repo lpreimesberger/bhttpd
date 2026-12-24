@@ -3,7 +3,7 @@
 ;
 ; tls_send_file(tls, root, path, mcode, inm, ims, ae, now, conn_h, target) -> (cap tls, cap fs_root, i64 status)
 ;   conn_h: the Connection header line for 200 and 304 (see plain_send_file).
-;   TLS twin of plain_send_file (tls_write, tls_stream_file); same logic.
+;   TLS twin of plain_send_file (tls_write_all, tls_stream_file); same logic.
 ;   path   served relative path (from parse_request), e.g. "index.html"
 ;   mcode  1 = GET (headers + body), 2 = HEAD (headers only)
 ;   inm    If-None-Match value ("" when absent); ims If-Modified-Since value; ae Accept-Encoding value
@@ -94,7 +94,7 @@
         (%resp (select %eok %resp_ok %nf_b))
         (%st_ok (select %not_mod %c304 %c200))
         (%st (select %eok %st_ok %c404))
-        ((%c_m %w_m %we_m) (bedrock tls_write %t %resp))
+        ((%c_m %w_m) (call @tls_write_all %t %resp))
         (results %c_m %root2 %st))
       (else
         ((%c_e %root_e %st_e)

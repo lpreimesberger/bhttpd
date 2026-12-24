@@ -9,7 +9,7 @@ Writes site/data/*.json, site/topos/, and the package list and counts in site/in
 (between the <!-- name:begin --> and <!-- name:end --> markers). Everything else in
 index.html is written by hand. Needs `binaric` on PATH, and the network for the directory.
 """
-import gzip, html, json, pathlib, re, subprocess, sys, tarfile, urllib.parse, urllib.request
+import html, json, pathlib, re, subprocess, sys, tarfile, urllib.parse, urllib.request
 
 SITE = pathlib.Path(__file__).resolve().parent.parent / "site"
 DIRECTORY = "https://thatcatcamp.github.io/binaric-directory/"
@@ -51,17 +51,6 @@ def dump(path, obj):
     path.write_text(json.dumps(obj, separators=(",", ":")) + "\n")
 
 
-def pad_for_tls(root):
-    """Workaround: tls_send_file sends files up to 1 MiB with one tls_write, which takes at
-    most 64 KiB, so bigger responses are cut short. Files over 1 MiB are streamed and arrive
-    whole. Pad scripts that don't gzip under the limit. Drop this once tls_send_file loops.
-    """
-    for f in root.rglob("*.js"):
-        data = f.read_bytes()
-        if len(data) <= 1 << 20 and len(gzip.compress(data, 6)) > 60_000:
-            f.write_bytes(data + b"\n" * ((1 << 20) + 1 - len(data)))
-
-
 def fill(page, name, body):
     page, n = re.subn(rf"(<!-- {name}:begin -->).*?(<!-- {name}:end -->)",
                       lambda m: m[1] + body + m[2], page, flags=re.S)
@@ -101,7 +90,6 @@ def main(bundle, topos):
 
     with tarfile.open(topos) as tar:
         tar.extractall(SITE / "topos", filter="data")
-    pad_for_tls(SITE / "topos")
     dump(SITE / "topos/samples/bhttpd.graph.json", graph)
 
     index = get_json("v1/index.json")

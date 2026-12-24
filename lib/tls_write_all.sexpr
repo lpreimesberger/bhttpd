@@ -1,0 +1,25 @@
+; SPDX-FileCopyrightText: 2026 lpreimesberger
+; SPDX-License-Identifier: MIT
+;
+; tls_write_all(tls, data) -> (cap tls, bool ok)
+;   Sends all of data. tls_write takes at most 64 KiB per call and returns how many bytes it
+;   took, so this offers up to 64 KiB at a time and moves on by that count. ok is false when
+;   a write fails or takes nothing.
+
+(program [net crypto] ((%t (cap tls)) (%data bytes)) -> ((cap tls) bool)
+  (%zero (const i64 0))
+  (%max (const i64 65536))
+  (%len (prim bytes_len %data))
+  ((%t_out %pos_out %ok_out)
+    (theta ((%l_t (cap tls) %t) (%l_pos i64 %zero) (%l_ok bool true))
+      (%left (prim sub %len %l_pos))
+      (%n (select (prim lt %max %left) %max %left))
+      ((%sok %part) (prim bytes_slice %data %l_pos %n))
+      ((%t2 %wok %took) (bedrock tls_write %l_t %part))
+      (%next (select %wok (prim add %l_pos %took) %l_pos))
+      (%done (prim eq %next %len))
+      (%moved (prim and %wok (prim lt %zero %took)))
+      (%ok (prim or %done %moved))
+      (%cont (prim and %moved (prim not %done)))
+      (results %cont %t2 %next %ok)))
+  (results %t_out %ok_out))

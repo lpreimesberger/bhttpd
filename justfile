@@ -87,8 +87,12 @@ native: build
     {{bin}} compile {{bundle}} --root serve_https -o dist/bhttpd-serve_https
     @echo "built dist/bhttpd-serve_http and dist/bhttpd-serve_https (native x86-64 ELF)"
 
+# Download files of many sizes from the native servers and compare every byte (HTTP and HTTPS).
+test-serve: native cert
+    test/serve_bodies.sh
+
 # Gather everything the server needs into dist/deploy/ (native programs, units, scripts).
-package: native
+package: test-serve
     {{bin}} compile {{bundle}} --root renew -o dist/bhttpd-renew
     rm -rf dist/deploy && mkdir -p dist/deploy
     cp dist/bhttpd-serve_http dist/bhttpd-serve_https dist/bhttpd-renew deploy/* dist/deploy/

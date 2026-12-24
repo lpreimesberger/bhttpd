@@ -30,6 +30,7 @@ lib/
   serve_http.sexpr         entry root: listen, accept loop, conn_close/2
   tls_stream_file.sexpr    effects: TLS twin of plain_stream_file (tls_write)
   tls_send_file.sexpr      effects: TLS twin of plain_send_file
+  tls_write_all.sexpr      effects: tls_write until everything is sent (it takes 64 KiB at most)
   handle_tls.sexpr         effects: TLS twin of handle_plain (tls_read / tls_write)
   serve_https.sexpr        entry root: listen, accept, tls_accept_with_key (sealed P-384 key + PEM chain)
 test/
@@ -91,6 +92,9 @@ binaric store run test_acme_chain_accepts --fuel unlimited
 binaric project build --all                     # -> dist/bhttpd.bnr
 binaric project sbom -o dist/bhttpd.cdx.json
 ```
+
+`just test-serve` downloads files of many sizes from the native servers, over HTTP and HTTPS,
+and compares every byte.
 
 ## Run
 
@@ -237,8 +241,6 @@ Each request logs `<UTC time> <ip:port> METHOD TARGET STATUS`, for example
 
 - Files over 1 MiB are streamed without an `ETag` or gzip, since hashing or compressing
   them would mean reading the whole file into memory.
-- Over HTTPS, a response between 64 KiB and 1 MiB (after gzip) is cut short: `tls_send_file`
-  sends it with one `tls_write`, which takes at most 64 KiB. Larger files are streamed and are fine.
 - `If-None-Match` is recognised only as `If-None-Match:` or `if-none-match:`.
 
 - Forever mode (`max_reqs = 0`) needs `--fuel unlimited` on the run command.
