@@ -1,22 +1,25 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; tls_stream_file(file, tls, chunk) -> (cap file, cap tls, bool ok)
+; tls_stream_file(file, tls, conn, chunk) -> (cap file, cap tls, cap conn, bool ok)
 ;   TLS twin of plain_stream_file: reads the open file in chunk-byte reads and
 ;   writes each chunk with tls_write. chunk 0 sends nothing (HEAD). The file cap is
-;   returned; the caller closes it with fs_close/2.
+;   returned; the caller closes it with fs_close/2. Each chunk moves conn's deadline 30 s
+;   ahead (see plain_stream_file).
 
-(program [io fs net crypto] ((%f (cap file)) (%t (cap tls)) (%chunk i64)) -> ((cap file) (cap tls) bool)
+(program [io fs net crypto] ((%f (cap file)) (%t (cap tls)) (%c (cap conn)) (%chunk i64)) -> ((cap file) (cap tls) (cap conn) bool)
   (%zero (const i64 0))
+  (%c30s (const i64 30000))
   (%tr (const bool true))
-  ((%f_out %t_out %good_out)
-    (theta ((%l_f (cap file) %f) (%l_t (cap tls) %t) (%l_good bool %tr))
+  ((%f_out %t_out %c_out %good_out)
+    (theta ((%l_f (cap file) %f) (%l_t (cap tls) %t) (%l_c (cap conn) %c) (%l_good bool %tr))
       ((%f2 %rok %data %rerr) (bedrock fs_read %l_f %chunk))
       (%len (prim bytes_len %data))
       (%at_eof (prim eq %len %zero))
+      ((%c2 %dok %derr) (bedrock conn_set_deadline %l_c %c30s))
       ((%t2 %wok %werr) (bedrock tls_write %l_t %data))
       (%ok_now (prim and %rok %wok))
       (%not_eof (prim not %at_eof))
       (%cont (prim and %ok_now %not_eof))
-      (results %cont %f2 %t2 %ok_now)))
-  (results %f_out %t_out %good_out))
+      (results %cont %f2 %t2 %c2 %ok_now)))
+  (results %f_out %t_out %c_out %good_out))

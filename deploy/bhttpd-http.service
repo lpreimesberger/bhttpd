@@ -13,6 +13,8 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+# a connection takes up to 3 descriptors and there can be 1024 tasks
+LimitNOFILE=8192
 Restart=always
 RestartSec=2
 

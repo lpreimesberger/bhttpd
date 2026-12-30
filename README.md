@@ -173,7 +173,7 @@ For local testing, run [Pebble](https://github.com/letsencrypt/pebble) with
 ## Deploy
 
 For an x86-64 server with systemd and glibc 2.39 or newer (Ubuntu 24.04, Debian 13),
-reachable on ports 80 and 443 at your domain. The server needs `openssl` but not `binaric`.
+reachable on ports 80 and 443 at your domain. The server needs `openssl` and `nftables` but not `binaric`.
 
 ```sh
 just deploy root@your-server     # builds, copies dist/deploy/, runs install.sh
@@ -190,6 +190,14 @@ staging, check `journalctl -u bhttpd-renew`, then set
 `ACME_HOST=acme-v02.api.letsencrypt.org` and run `systemctl start bhttpd-renew`.
 Stop any other server on ports 80 and 443 first. The services need to read the site,
 so its files must be readable by everyone.
+
+`bhttpd-firewall.service` allows each client address 32 open connections on ports 80 and
+443 (`deploy/bhttpd.nft`), so one machine cannot hold every task slot with slow requests.
+It does not stop an attack from many addresses.
+
+The servers also give each connection a deadline: 10 s for the TLS handshake, 10 s for each
+request, and for a reply 30 s plus 1 s per 4000 bytes (a file over 1 MiB gets 30 s per
+64 KiB). A client that trickles bytes, or reads slower than about 2 kB/s, is cut off.
 
 ## Landing page
 

@@ -6,6 +6,9 @@
 ;   connection with handle_plain while each response leaves it open, up to 100 requests.
 ;   Then it closes the connection, its fs root and its log sender. A client that stalls or
 ;   goes idle past the read timeout ends the loop silently.
+;   The read timeout restarts on every socket call, so each request also gets a deadline:
+;   10 s for its wait and read, which the response then moves ahead (plain_send_file). A
+;   client that trickles bytes is cut off.
 ;   The Date and log time of a second or later request on a connection are the accept time
 ;   (the task has no clock cap), so they can lag by up to the idle timeout.
 
@@ -13,13 +16,15 @@
   (%rd (const i64 5000))
   (%wr (const i64 10000))
   (%lim (const i64 99))
+  (%req_ms (const i64 10000))
   (%zero (const i64 0))
   (%one (const i64 1))
   ((%c0 %tok %terr) (bedrock conn_set_timeouts %conn %rd %wr))
   ((%t_o %r_o %c_o %n_o)
     (theta ((%l_tx (cap tx) %tx) (%l_root (cap fs_root) %root) (%l_conn (cap conn) %c0) (%l_cnt i64 %zero))
       (%allow (prim lt %l_cnt %lim))
-      ((%t2 %r2 %c2 %m2) (call @handle_plain %l_tx %l_root %l_conn %now %peer %allow %base))
+      ((%c_d %dok %derr) (bedrock conn_set_deadline %l_conn %req_ms))
+      ((%t2 %r2 %c2 %m2) (call @handle_plain %l_tx %l_root %c_d %now %peer %allow %base))
       (%cnt_n (prim add %l_cnt %one))
       (results %m2 %t2 %r2 %c2 %cnt_n)))
   ((%rc %rce) (bedrock fs_root_close/2 %r_o))

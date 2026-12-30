@@ -7,26 +7,31 @@
 ;   serves requests with handle_tls while each response leaves the session open (up to 100). It
 ;   then releases the key, closes the TLS session before the connection (seq orders them), and
 ;   closes the fs root and log sender. A failed handshake releases the key and closes the conn.
+;   The timeouts restart on every socket call, so the handshake also has a 10 s deadline, and
+;   so does each request (see worker_plain): a client that trickles bytes is cut off.
 
 (program [io fs net crypto clock sched] ((%conn (cap conn)) (%root (cap fs_root)) (%tx (cap tx)) (%key (cap key:ecdsa_p384)) (%chain bytes) (%now i64) (%peer str)) -> ()
   (%rd (const i64 5000))
   (%wr (const i64 10000))
   (%lim (const i64 99))
+  (%req_ms (const i64 10000))
   (%zero (const i64 0))
   (%one (const i64 1))
   ((%c0 %tok %terr) (bedrock conn_set_timeouts %conn %rd %wr))
-  ((%conn2 %key1 %tres) (bedrock tls_accept_with_key %c0 %key %chain))
+  ((%c1 %hok %herr) (bedrock conn_set_deadline %c0 %req_ms))
+  ((%conn2 %key1 %tres) (bedrock tls_accept_with_key %c1 %key %chain))
   ((%root_o %tx_o)
     (match %tres
       (arm 0 (%tls)
-        ((%t_t %r_t %s_t %n_t)
-          (theta ((%l_tx (cap tx) %tx) (%l_root (cap fs_root) %root) (%l_tls (cap tls) %tls) (%l_cnt i64 %zero))
+        ((%t_t %r_t %s_t %k_t %n_t)
+          (theta ((%l_tx (cap tx) %tx) (%l_root (cap fs_root) %root) (%l_tls (cap tls) %tls) (%l_conn (cap conn) %conn2) (%l_cnt i64 %zero))
             (%allow (prim lt %l_cnt %lim))
-            ((%t2 %r2 %s2 %m2) (call @handle_tls %l_tx %l_root %l_tls %now %peer %allow))
+            ((%c_d %dok %derr) (bedrock conn_set_deadline %l_conn %req_ms))
+            ((%t2 %r2 %s2 %k2 %m2) (call @handle_tls %l_tx %l_root %l_tls %c_d %now %peer %allow))
             (%cnt_n (prim add %l_cnt %one))
-            (results %m2 %t2 %r2 %s2 %cnt_n)))
+            (results %m2 %t2 %r2 %s2 %k2 %cnt_n)))
         ((%tc %tce) (bedrock tls_close/2 %s_t))
-        ((%conn3 %sa %sb) (seq %conn2 %tc %tce))
+        ((%conn3 %sa %sb) (seq %k_t %tc %tce))
         ((%cc %cce) (bedrock conn_close/2 %conn3))
         ((%kr %kre) (bedrock key_release_ecdsa_p384/2 %key1))
         (results %r_t %t_t))

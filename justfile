@@ -87,9 +87,12 @@ native: build
     {{bin}} compile {{bundle}} --root serve_https -o dist/bhttpd-serve_https
     @echo "built dist/bhttpd-serve_http and dist/bhttpd-serve_https (native x86-64 ELF)"
 
-# Download files of many sizes from the native servers and compare every byte (HTTP and HTTPS).
+# Download files of many sizes from the native servers and compare every byte (HTTP and HTTPS),
+# then check the servers survive connection floods and cut off slow clients.
 test-serve: native cert
     test/serve_bodies.sh
+    test/accept_survives.sh
+    test/slow_clients.sh
 
 # Gather everything the server needs into dist/deploy/ (native programs, units, scripts).
 package: test-serve

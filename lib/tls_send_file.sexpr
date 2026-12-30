@@ -1,9 +1,10 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; tls_send_file(tls, root, path, mcode, inm, ims, ae, now, conn_h, target) -> (cap tls, cap fs_root, i64 status)
+; tls_send_file(tls, conn, root, path, mcode, inm, ims, ae, now, conn_h, target) -> (cap tls, cap conn, cap fs_root, i64 status)
 ;   conn_h: the Connection header line for 200 and 304 (see plain_send_file).
-;   TLS twin of plain_send_file (tls_write_all, tls_stream_file); same logic.
+;   TLS twin of plain_send_file (tls_write_all, tls_stream_file); same logic. conn is the
+;   connection under tls, taken so that replies can move its deadline.
 ;   path   served relative path (from parse_request), e.g. "index.html"
 ;   mcode  1 = GET (headers + body), 2 = HEAD (headers only)
 ;   inm    If-None-Match value ("" when absent); ims If-Modified-Since value; ae Accept-Encoding value
@@ -18,12 +19,14 @@
 ;   check. A missing path or non-regular file answers 404. Every 200 and 304 carries
 ;   Last-Modified, Date, Vary: Accept-Encoding and Cache-Control: no-cache.
 
-(program [io fs net crypto] ((%t (cap tls)) (%root (cap fs_root)) (%path str) (%mcode i64) (%inm str) (%ims str) (%ae str) (%now i64) (%conn_h str) (%target str)) -> ((cap tls) (cap fs_root) i64)
+(program [io fs net crypto] ((%t (cap tls)) (%k (cap conn)) (%root (cap fs_root)) (%path str) (%mcode i64) (%inm str) (%ims str) (%ae str) (%now i64) (%conn_h str) (%target str)) -> ((cap tls) (cap conn) (cap fs_root) i64)
   (%zero (const i64 0))
   (%one (const i64 1))
-  (%chunk_get (const i64 4096))
+  (%chunk_get (const i64 65536))
   (%limit (const i64 1048576))
   (%lvl (const i64 6))
+  (%c30s (const i64 30000))
+  (%two (const i64 2))
   (%c200 (const i64 200))
   (%c304 (const i64 304))
   (%c404 (const i64 404))
@@ -64,7 +67,7 @@
   (%is_gz_accept (call @prims/contains %ae %s_gzip))
   (%compress_ok (call @compressible_mime %mime))
   (%gz_req (prim and %is_gz_accept %compress_ok))
-  ((%c_r %root_r %st_r)
+  ((%c_r %k_r %root_r %st_r)
     (if %mem_path
       (then
         ((%root2 %eok %data %hex) (call @file_etag %root1 %pb %limit))
@@ -94,48 +97,50 @@
         (%resp (select %eok %resp_ok %nf_b))
         (%st_ok (select %not_mod %c304 %c200))
         (%st (select %eok %st_ok %c404))
+        (%ms (prim add %c30s (prim shr_u (prim bytes_len %resp) %two)))
+        ((%k_m %dok %derr) (bedrock conn_set_deadline %k %ms))
         ((%c_m %w_m) (call @tls_write_all %t %resp))
-        (results %c_m %root2 %st))
+        (results %c_m %k_m %root2 %st))
       (else
-        ((%c_e %root_e %st_e)
+        ((%c_e %k_e %root_e %st_e)
           (if %stream_path
             (then
-              ((%c_s %root_s %st_s)
+              ((%c_s %k_s %root_s %st_s)
                 (if %ims_hit
                   (then
                     (%hs304 (call @format_head_x %c304 %mime %size %extra_s))
                     (%hb304 (prim str_as_bytes %hs304))
                     ((%cw %ww %wwe) (bedrock tls_write %t %hb304))
-                    (results %cw %root1 %c304))
+                    (results %cw %k %root1 %c304))
                   (else
                     ((%root3 %opened) (bedrock fs_open %root1 %pb %one))
-                    ((%c_o %root_o %st_o)
+                    ((%c_o %k_o %root_o %st_o)
                       (match %opened
                         (arm 0 (%f)
                           (%hs (call @format_head_x %c200 %mime %size %extra_s))
                           (%hb (prim str_as_bytes %hs))
                           ((%c1 %hw %hwe) (bedrock tls_write %t %hb))
-                          ((%f2 %c2 %g2) (call @tls_stream_file %f %c1 %chunk))
+                          ((%f2 %c2 %k2 %g2) (call @tls_stream_file %f %c1 %k %chunk))
                           ((%cfok %cfe) (bedrock fs_close/2 %f2))
-                          (results %c2 %root3 %c200))
+                          (results %c2 %k2 %root3 %c200))
                         (arm 1 (%oerr)
                           ((%c4 %w4 %we4) (bedrock tls_write %t %nf_b))
-                          (results %c4 %root3 %c404))))
-                    (results %c_o %root_o %st_o))))
-              (results %c_s %root_s %st_s))
+                          (results %c4 %k %root3 %c404))))
+                    (results %c_o %k_o %root_o %st_o))))
+              (results %c_s %k_s %root_s %st_s))
             (else
               (%is_dir_kind (prim eq %kind 2))
               (%redirect (prim and %sok %is_dir_kind))
-              ((%c6 %st6)
+              ((%c6 %k6 %st6)
                 (if %redirect
                   (then
                     (%rs (call @dir_redirect_head %target %now %conn_h))
                     (%rb (prim str_as_bytes %rs))
                     ((%c7 %w7 %we7) (bedrock tls_write %t %rb))
-                    (results %c7 301))
+                    (results %c7 %k 301))
                   (else
                     ((%c5 %w5 %we5) (bedrock tls_write %t %nf_b))
-                    (results %c5 %c404))))
-              (results %c6 %root1 %st6))))
-        (results %c_e %root_e %st_e))))
-  (results %c_r %root_r %st_r))
+                    (results %c5 %k %c404))))
+              (results %c6 %k6 %root1 %st6))))
+        (results %c_e %k_e %root_e %st_e))))
+  (results %c_r %k_r %root_r %st_r))

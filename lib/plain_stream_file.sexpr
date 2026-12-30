@@ -3,20 +3,24 @@
 ;
 ; plain_stream_file(file, conn, chunk) -> (cap file, cap conn, bool ok)
 ;   Streams an open read-only file to a plain connection in chunk-byte reads
-;   (the caller passes 4096 for GET; chunk 0 sends nothing, for HEAD), so files
+;   (the caller passes 65536 for GET; chunk 0 sends nothing, for HEAD), so files
 ;   larger than the 65535-byte buf_new cap never sit in one buffer.
+;   Each chunk moves the connection deadline 30 s ahead, so a long download is not cut off
+;   while it keeps moving, at 64 KiB per 30 s (about 2 kB/s) or better.
 ;   EOF is fs_read's (true, empty, 0). The file cap is returned; the caller
 ;   closes it with fs_close/2. ok is false on a read or write error.
 
 (program [io fs net] ((%f (cap file)) (%c (cap conn)) (%chunk i64)) -> ((cap file) (cap conn) bool)
   (%zero (const i64 0))
+  (%c30s (const i64 30000))
   (%t (const bool true))
   ((%f_out %c_out %good_out)
     (theta ((%l_f (cap file) %f) (%l_c (cap conn) %c) (%l_good bool %t))
       ((%f2 %rok %data %rerr) (bedrock fs_read %l_f %chunk))
       (%len (prim bytes_len %data))
       (%at_eof (prim eq %len %zero))
-      ((%c2 %wok %werr) (bedrock conn_write %l_c %data))
+      ((%c_d %dok %derr) (bedrock conn_set_deadline %l_c %c30s))
+      ((%c2 %wok) (call @plain_write_all %c_d %data))
       (%ok_now (prim and %rok %wok))
       (%not_eof (prim not %at_eof))
       (%cont (prim and %ok_now %not_eof))

@@ -1,16 +1,17 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; serve_loop_tls(sch, fs, net, clk, ks, slot, chain, tx, host, port, max_reqs)
-;     -> (cap sched, cap fs_root, cap net, cap clock, cap keystore, cap tx, bool ok, i64 err)
+; serve_loop_tls(sch, fs, net, clk, mono, ks, slot, chain, tx, host, port, max_reqs)
+;     -> (cap sched, cap fs_root, cap net, cap clock, cap mono, cap keystore, cap tx, bool ok, i64 err)
 ;   Binds host:port, announces it on the log channel, then accepts connections. Each accepted
 ;   connection opens a fresh sealed key from the keystore slot (key_open is re-entrant; the
 ;   keystore cap is preserved) and spawns worker_tls with that key + the PEM chain. A failed
 ;   key_open, fs_subdir, tx_dup or spawn closes the connection here. Stops after max_reqs
 ;   accepts when max_reqs > 0, or serves forever when max_reqs == 0. Closes the listener on
-;   the way out and returns the log sender + keystore.
+;   the way out. A failed accept is retried as in serve_loop; only a dead listener ends the
+;   loop. Returns the log sender + keystore.
 
-(program [io fs net crypto clock sched] ((%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%ks (cap keystore)) (%slot str) (%chain bytes) (%tx (cap tx)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) (cap keystore) (cap tx) bool i64)
+(program [io fs net crypto clock sched] ((%sch (cap sched)) (%fs (cap fs_root)) (%net (cap net)) (%clk (cap clock)) (%mono (cap mono)) (%ks (cap keystore)) (%slot str) (%chain bytes) (%tx (cap tx)) (%host bytes) (%port i64) (%max_reqs i64)) -> ((cap sched) (cap fs_root) (cap net) (cap clock) (cap mono) (cap keystore) (cap tx) bool i64)
   (%zero (const i64 0))
   (%one (const i64 1))
   (%t (const bool true))
@@ -20,13 +21,13 @@
   (%lp_b (prim str_as_bytes %lp_s))
   ((%tx1 %lw %lwe) (bedrock chan_send %tx %lp_b))
   ((%net1 %lres) (bedrock net_listen %net %host %port))
-  ((%sch_o %fs_o %net_o %clk_o %ks_o %tx_o %ok_o %err_o)
+  ((%sch_o %fs_o %net_o %clk_o %mono_o %ks_o %tx_o %ok_o %err_o)
     (match %lres
       (arm 0 (%lst0 %bport)
-        ((%sch_t %fs_t %net_t %lst_t %tx_t %ks_t %cnt_t %ok_t %clk_t)
-          (theta ((%l_sch (cap sched) %sch) (%l_fs (cap fs_root) %fs) (%l_net (cap net) %net1) (%l_lst (cap listener) %lst0) (%l_tx (cap tx) %tx1) (%l_ks (cap keystore) %ks) (%l_cnt i64 %zero) (%l_ok bool %t) (%l_clk (cap clock) %clk))
+        ((%sch_t %fs_t %net_t %lst_t %tx_t %ks_t %cnt_t %ok_t %clk_t %mono_t)
+          (theta ((%l_sch (cap sched) %sch) (%l_fs (cap fs_root) %fs) (%l_net (cap net) %net1) (%l_lst (cap listener) %lst0) (%l_tx (cap tx) %tx1) (%l_ks (cap keystore) %ks) (%l_cnt i64 %zero) (%l_ok bool %t) (%l_clk (cap clock) %clk) (%l_mono (cap mono) %mono))
             ((%lst2 %ares) (bedrock net_accept %l_lst))
-            ((%sA %fA %tA %lstA %ksA %clkA %okA)
+            ((%sA %fA %tA %lstA %ksA %clkA %okA %monoA %got)
               (match %ares
                 (arm 0 (%conn0)
                   ((%k2 %now) (bedrock clock_now_ms %l_clk))
@@ -70,19 +71,34 @@
                       (arm 1 (%fe)
                         ((%fcc %fcce) (bedrock conn_close/2 %conn))
                         (results %l_sch %fs1 %l_tx %l_ks %f))))
-                  (results %sD %fD %tD %lst2 %ksD %k2 %okD))
+                  (results %sD %fD %tD %lst2 %ksD %k2 %t %l_mono %t))
                 (arm 1 (%aerr)
-                  (results %l_sch %l_fs %l_tx %lst2 %l_ks %l_clk %f))))
-            (%inc (select %okA %one %zero))
+                  ; a failed accept is retried: only a dead listener (9 EBADF, 22 EINVAL)
+                  ; ends the loop. 103 ECONNABORTED, 4 EINTR and 71 EPROTO belong to one
+                  ; client, so retry at once. Anything else (24 EMFILE, ...) is likely to
+                  ; fail again immediately, so pause first.
+                  (%dead (prim or (prim eq %aerr 9) (prim eq %aerr 22)))
+                  (%one_off (prim or (prim or (prim eq %aerr 103) (prim eq %aerr 4)) (prim eq %aerr 71)))
+                  (%pause (prim not (prim or %dead %one_off)))
+                  (%mono1
+                    (if %pause
+                      (then
+                        (%slept (bedrock sleep_ms %l_mono 100))
+                        (results %slept))
+                      (else
+                        (results %l_mono))))
+                  (%go_on (prim not %dead))
+                  (results %l_sch %l_fs %l_tx %lst2 %l_ks %l_clk %go_on %mono1 %f))))
+            (%inc (select %got %one %zero))
             (%cnt_next (prim add %l_cnt %inc))
             (%unlimited (prim eq %max_reqs %zero))
             (%below (prim lt %cnt_next %max_reqs))
             (%more (prim or %unlimited %below))
             (%cont (prim and %okA %more))
-            (results %cont %sA %fA %l_net %lstA %tA %ksA %cnt_next %okA %clkA)))
+            (results %cont %sA %fA %l_net %lstA %tA %ksA %cnt_next %okA %clkA %monoA)))
         ((%lcl %lcerr) (bedrock listener_close/2 %lst_t))
         (%ok_done (prim and %ok_t %lcl))
-        (results %sch_t %fs_t %net_t %clk_t %ks_t %tx_t %ok_done %lcerr))
+        (results %sch_t %fs_t %net_t %clk_t %mono_t %ks_t %tx_t %ok_done %lcerr))
       (arm 1 (%lerr)
-        (results %sch %fs %net1 %clk %ks %tx1 %f %lerr))))
-  (results %sch_o %fs_o %net_o %clk_o %ks_o %tx_o %ok_o %err_o))
+        (results %sch %fs %net1 %clk %mono %ks %tx1 %f %lerr))))
+  (results %sch_o %fs_o %net_o %clk_o %mono_o %ks_o %tx_o %ok_o %err_o))

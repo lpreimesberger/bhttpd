@@ -1,12 +1,12 @@
 ; SPDX-FileCopyrightText: 2026 lpreimesberger
 ; SPDX-License-Identifier: MIT
 ;
-; handle_tls(tx, root, tls, now, peer, allow) -> (cap tx, cap fs_root, cap tls, bool more)
+; handle_tls(tx, root, tls, conn, now, peer, allow) -> (cap tx, cap fs_root, cap tls, cap conn, bool more)
 ;   TLS twin of handle_plain: one request over an established TLS session (tls_read /
 ;   tls_write), with the same rules for more (see handle_plain). The tls cap is returned,
 ;   not closed. Log lines go to the log channel tx.
 
-(program [io fs net crypto clock sched] ((%tx (cap tx)) (%root (cap fs_root)) (%t (cap tls)) (%now i64) (%peer str) (%allow bool)) -> ((cap tx) (cap fs_root) (cap tls) bool)
+(program [io fs net crypto clock sched] ((%tx (cap tx)) (%root (cap fs_root)) (%t (cap tls)) (%k (cap conn)) (%now i64) (%peer str) (%allow bool)) -> ((cap tx) (cap fs_root) (cap tls) (cap conn) bool)
   (%maxread (const i64 4096))
   (%zero (const i64 0))
   (%c404 (const i64 404))
@@ -20,7 +20,7 @@
   (%blen (prim bytes_len %req))
   (%has (prim lt %zero %blen))
   (%got (prim and %rok %has))
-  ((%tx2 %root2 %t2 %more)
+  ((%tx2 %root2 %t2 %k2 %more)
     (if %got
       (then
         ((%hok %head) (prim str_from_bytes %req))
@@ -38,21 +38,21 @@
         (%txt_err (const str "text/plain; charset=utf-8"))
         (%err_s (call @format_head %code %txt %zero %now))
         (%err_b (prim str_as_bytes %err_s))
-        ((%t3 %root3 %st)
+        ((%t3 %k3 %root3 %st)
           (if %ok_req
             (then
-              ((%t4 %r4 %s4) (call @tls_send_file %t1 %root %path %mcode %inm %ims %ae %now %conn_h %target))
-              (results %t4 %r4 %s4))
+              ((%t4 %k4 %r4 %s4) (call @tls_send_file %t1 %k %root %path %mcode %inm %ims %ae %now %conn_h %target))
+              (results %t4 %k4 %r4 %s4))
             (else
               ((%t5 %w5 %we5) (bedrock tls_write %t1 %err_b))
-              (results %t5 %root %code))))
+              (results %t5 %k %root %code))))
         (%is404 (prim eq %st %c404))
         (%not404 (prim not %is404))
         (%more (prim and %keep %not404))
         (%log_s (call @format_log %now %peer %method %target %st))
         (%log_b (prim str_as_bytes %log_s))
         ((%tx3 %lok %lerr) (bedrock chan_send %tx %log_b))
-        (results %tx3 %root3 %t3 %more))
+        (results %tx3 %root3 %t3 %k3 %more))
       (else
-        (results %tx %root %t1 %f))))
-  (results %tx2 %root2 %t2 %more))
+        (results %tx %root %t1 %k %f))))
+  (results %tx2 %root2 %t2 %k2 %more))

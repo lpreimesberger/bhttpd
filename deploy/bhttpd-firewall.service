@@ -1,0 +1,14 @@
+[Unit]
+Description=bhttpd per-address connection limit (nftables)
+After=nftables.service
+# a restart of the system firewall may flush every table: load this one again
+PartOf=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+ExecStart=/usr/sbin/nft -f /usr/local/lib/bhttpd/bhttpd.nft
+ExecStop=/usr/sbin/nft delete table inet bhttpd
+
+[Install]
+WantedBy=multi-user.target

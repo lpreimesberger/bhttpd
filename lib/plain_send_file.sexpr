@@ -17,13 +17,17 @@
 ;   streamed uncompressed with Last-Modified and no ETag, and gets the same If-Modified-Since
 ;   check. A missing path or non-regular file answers 404. Every 200 and 304 carries
 ;   Last-Modified, Date, Vary: Accept-Encoding and Cache-Control: no-cache.
+;   A file reply of at most 1 MiB moves the connection deadline to 30 s plus 1 s per 4000
+;   bytes; a streamed file moves it for each chunk (plain_stream_file).
 
 (program [io fs net crypto] ((%c (cap conn)) (%root (cap fs_root)) (%path str) (%mcode i64) (%inm str) (%ims str) (%ae str) (%now i64) (%conn_h str) (%target str)) -> ((cap conn) (cap fs_root) i64)
   (%zero (const i64 0))
   (%one (const i64 1))
-  (%chunk_get (const i64 4096))
+  (%chunk_get (const i64 65536))
   (%limit (const i64 1048576))
   (%lvl (const i64 6))
+  (%c30s (const i64 30000))
+  (%two (const i64 2))
   (%c200 (const i64 200))
   (%c304 (const i64 304))
   (%c404 (const i64 404))
@@ -94,7 +98,9 @@
         (%resp (select %eok %resp_ok %nf_b))
         (%st_ok (select %not_mod %c304 %c200))
         (%st (select %eok %st_ok %c404))
-        ((%c_m %w_m %we_m) (bedrock conn_write %c %resp))
+        (%ms (prim add %c30s (prim shr_u (prim bytes_len %resp) %two)))
+        ((%c_d %dok %derr) (bedrock conn_set_deadline %c %ms))
+        ((%c_m %w_m) (call @plain_write_all %c_d %resp))
         (results %c_m %root2 %st))
       (else
         ((%c_e %root_e %st_e)
@@ -114,7 +120,7 @@
                         (arm 0 (%f)
                           (%hs (call @format_head_x %c200 %mime %size %extra_s))
                           (%hb (prim str_as_bytes %hs))
-                          ((%c1 %hw %hwe) (bedrock conn_write %c %hb))
+                          ((%c1 %hw) (call @plain_write_all %c %hb))
                           ((%f2 %c2 %g2) (call @plain_stream_file %f %c1 %chunk))
                           ((%cfok %cfe) (bedrock fs_close/2 %f2))
                           (results %c2 %root3 %c200))
